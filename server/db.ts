@@ -445,7 +445,8 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
   );
   const selectedConcepts = matchedConcepts.length ? matchedConcepts : snapshot.concepts.slice(0, 40);
   const selectedIris = new Set(selectedConcepts.map((concept) => concept.iri));
-  const matchedAssets = assets.filter((asset) => includesTerm(asset.displayName) || includesTerm(asset.assetKey) || includesTerm(asset.assetType) || includesTerm(asset.environment));
+  const assetTypeAliases: Record<string, string[]> = { SERVER: ["서버", "호스트"], VM: ["가상머신", "vm"], NETWORK: ["네트워크", "망"], APPLICATION: ["애플리케이션", "앱"] };
+  const matchedAssets = assets.filter((asset) => includesTerm(asset.displayName) || includesTerm(asset.assetKey) || includesTerm(asset.assetType) || includesTerm(asset.environment) || (assetTypeAliases[asset.assetType] ?? []).some(includesTerm));
   const selectedAssets = matchedAssets.length ? matchedAssets : assets.slice(0, 30);
   const assetKeys = new Set(selectedAssets.map((asset) => asset.assetKey));
   const matchedRelations = snapshot.relations.filter((relation) =>
