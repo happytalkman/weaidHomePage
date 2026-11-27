@@ -8,6 +8,7 @@ const menu=[
 ["overview","통합 현황",Boxes,"전체 IT 운영 상태와 자동화 흐름"],
 ["ops","운영관리",Workflow,"반복 업무와 Playbook 실행"],
 ["performance","성능관리",Activity,"메트릭·임계치·알림"],
+["observability","관측관리",Activity,"Metric · Log · Alert · Incident"],
 ["inventory","현황관리",Network,"서버·VM·네트워크 자산 관계"],
 ["change","변경관리",GitBranch,"승인·실행·검증·Rollback"],
 ["security","보안관리",ShieldCheck,"정책 실행과 감사 추적"],
@@ -26,7 +27,7 @@ function Topology({onNavigate}:{onNavigate:(key:string)=>void}){
 
 export default function AutomationHome(){
  const [active,setActive]=useState("overview"); const [selectedNode,setSelectedNode]=useState<string|null>(null); const [notice,setNotice]=useState<string|null>(null); const [automationOpen,setAutomationOpen]=useState(false); const [automationDraft,setAutomationDraft]=useState({title:"",assetKey:"",playbookId:""});
- const sectionMap:Record<string,string>={overview:"automation-overview",ops:"automation-ops",performance:"automation-performance",inventory:"automation-inventory",change:"automation-change",security:"automation-security",backup:"automation-backup"};
+ const sectionMap:Record<string,string>={overview:"automation-overview",ops:"automation-ops",performance:"automation-performance",observability:"automation-observability",inventory:"automation-inventory",change:"automation-change",security:"automation-security",backup:"automation-backup"};
  const navigateSection=(key:string)=>{setActive(key);setSelectedNode(key==="overview"?null:key);const id=sectionMap[key];if(id) document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"});};
  const dashboard=trpc.automation.dashboard.useQuery();
  const currentUser=trpc.auth.me.useQuery();
@@ -34,6 +35,7 @@ export default function AutomationHome(){
  const ontology=trpc.automation.ontology.snapshot.useQuery(undefined,{enabled:Boolean(currentUser.data)});
  const policies=trpc.automation.policy.list.useQuery(undefined,{enabled:Boolean(currentUser.data)});
  const automationJobs=trpc.automation.jobs.list.useQuery(undefined,{enabled:Boolean(currentUser.data)});
+ const observabilityAlerts=trpc.automation.observability.alerts.useQuery({status:"OPEN"},{enabled:Boolean(currentUser.data)}); const observabilityIncidents=trpc.automation.observability.incidents.useQuery({status:"OPEN"},{enabled:Boolean(currentUser.data)}); const observabilityMetrics=trpc.automation.observability.metrics.useQuery({},{enabled:Boolean(currentUser.data)}); const observabilityLogs=trpc.automation.observability.logs.useQuery({},{enabled:Boolean(currentUser.data)});
  const [previewReady,setPreviewReady]=useState<{assetKey:string;playbookId:string;decision:"ALLOW"|"DENY";reason:string}|null>(null);
  const requestJob=trpc.automation.jobs.request.useMutation({onSuccess:()=>{void automationJobs.refetch();setPreviewReady(null);toast("작업 요청을 저장했습니다. 승인 대기 또는 정책 거부 상태를 확인해 주세요.")},onError:(error)=>toast(error.message)});
  const decideJob=trpc.automation.jobs.decide.useMutation({onSuccess:()=>{void automationJobs.refetch();toast("승인 결정이 기록되었습니다. 실행은 시작되지 않았습니다.")},onError:(error)=>toast(error.message)});
@@ -89,6 +91,20 @@ export default function AutomationHome(){
   </div>
  </section>
  </div>
+ <section id="automation-observability" className="mt-4 scroll-mt-6 rounded-2xl border border-white/10 bg-white/[.025]">
+  <div className="flex items-center justify-between border-b border-white/10 px-5 py-4"><div><h2 className="text-sm font-bold">Observability · Event → Alert → Incident</h2><p className="mt-1 text-[10px] text-white/35">Metric · Log · Alert · Incident 데이터는 실제 수집원에서 들어온 값만 표시합니다.</p></div><span className="text-[10px] text-emerald-300">LIVE DATA ONLY</span></div>
+  <div className="grid gap-4 p-4 xl:grid-cols-4">
+    <div className="rounded-xl border border-white/10 p-4"><div className="text-[9px] text-white/35">METRICS</div><b className="mt-1 block text-2xl">{observabilityMetrics.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">최근 수집 500건</p></div>
+    <div className="rounded-xl border border-white/10 p-4"><div className="text-[9px] text-white/35">LOGS</div><b className="mt-1 block text-2xl">{observabilityLogs.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">최근 수집 500건</p></div>
+    <div className="rounded-xl border border-red-300/20 bg-red-300/[.03] p-4"><div className="text-[9px] text-white/35">OPEN ALERTS</div><b className="mt-1 block text-2xl">{observabilityAlerts.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">Critical/Warn/Info</p></div>
+    <div className="rounded-xl border border-amber-300/20 bg-amber-300/[.03] p-4"><div className="text-[9px] text-white/35">OPEN INCIDENTS</div><b className="mt-1 block text-2xl">{observabilityIncidents.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">Root-cause workflow</p></div>
+  </div>
+  <div className="grid gap-4 px-4 pb-4 xl:grid-cols-2">
+    <div className="rounded-xl border border-white/10 p-4"><div className="mb-2 text-[10px] font-bold">최근 Alert</div>{observabilityAlerts.data?.length ? observabilityAlerts.data.slice(0,8).map(a=><div key={a.id} className="border-t border-white/[.06] py-2 text-[10px]"><b>{a.severity}</b> · {a.ruleName}<div className="text-white/35">{a.assetKey} · {a.message}</div></div>) : <div className="text-[10px] text-white/35">수집된 Open Alert가 없습니다.</div>}</div>
+    <div className="rounded-xl border border-white/10 p-4"><div className="mb-2 text-[10px] font-bold">최근 Incident</div>{observabilityIncidents.data?.length ? observabilityIncidents.data.slice(0,8).map(i=><div key={i.id} className="border-t border-white/[.06] py-2 text-[10px]"><b>{i.severity}</b> · {i.title}<div className="text-white/35">{i.status} · {i.rootCause || "Root cause 미확정"}</div></div>) : <div className="text-[10px] text-white/35">수집된 Open Incident가 없습니다.</div>}</div>
+  </div>
+  <div className="mx-4 mb-4 rounded-lg border border-emerald-300/10 bg-emerald-300/[.025] p-3 text-[9px] text-white/45">Ingestion endpoint: <code>/api/observability/hec</code> · Bearer token은 <code>WEAID_HEC_TOKEN</code>으로 보호됩니다. 수집원 연결 전에는 임의의 CPU/메모리/성공률을 생성하지 않습니다.</div>
+ </section>
  <section id="automation-security" className="mt-4 scroll-mt-6 rounded-2xl border border-white/10 bg-white/[.025]">
   <div className="flex items-center justify-between border-b border-white/10 px-5 py-4"><div><h2 className="text-sm font-bold">Policy Engine</h2><p className="mt-1 text-[10px] text-white/35">Priority-ordered rules · default deny · preview only</p></div><span className="text-[10px] text-emerald-300">{policies.data?.length ?? "—"} policies</span></div>
   <div className="grid gap-4 p-4 xl:grid-cols-[1fr_1.2fr]">
