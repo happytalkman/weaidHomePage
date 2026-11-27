@@ -1,6 +1,6 @@
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation } from "../drizzle/schema";
+import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -190,4 +190,56 @@ export async function createOntologyRelation(data: InsertOntologyRelation) {
   }
   const result = await db.insert(ontologyRelations).values(data);
   return { id: Number((result as any)[0]?.insertId) };
+}
+
+
+// ─── Deny-by-default Policy Evaluation ───────────────────────────
+
+export async function listAutomationPolicies() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  return db.select().from(automationPolicies).orderBy(asc(automationPolicies.priority), asc(automationPolicies.id)).limit(500);
+}
+
+export async function createAutomationPolicy(data: InsertAutomationPolicy) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const result = await db.insert(automationPolicies).values(data);
+  return { id: Number((result as any)[0]?.insertId) };
+}
+
+export async function evaluateAutomationPolicy(assetKey: string, playbookId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+
+  const assets = await db.select().from(automationAssets).where(eq(automationAssets.assetKey, assetKey)).limit(1);
+  const asset = assets[0];
+  if (!asset) {
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ASSET_NOT_FOUND", approvalRequired: false, executionAllowed: false };
+  }
+  if (asset.status !== "ACTIVE") {
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ASSET_NOT_ACTIVE", approvalRequired: asset.environment === "PROD", executionAllowed: false };
+  }
+
+  const policies = await db.select().from(automationPolicies)
+    .where(eq(automationPolicies.enabled, true))
+    .orderBy(asc(automationPolicies.priority), asc(automationPolicies.id))
+    .limit(500);
+  const match = policies.find(policy =>
+    (policy.assetType === "ANY" || policy.assetType === asset.assetType) &&
+    (policy.environment === "ANY" || policy.environment === asset.environment) &&
+    (policy.playbookId === "*" || policy.playbookId === playbookId)
+  );
+
+  if (!match) {
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "NO_MATCHING_POLICY_DEFAULT_DENY", approvalRequired: asset.environment === "PROD", executionAllowed: false };
+  }
+
+  return {
+    decision: match.decision,
+    matchedPolicyKey: match.policyKey,
+    reason: match.decision === "ALLOW" ? "MATCHED_ALLOW_RULE_PREVIEW_ONLY" : "MATCHED_DENY_RULE",
+    approvalRequired: asset.environment === "PROD",
+    executionAllowed: false as const,
+  };
 }
