@@ -2,7 +2,7 @@
 
 ## Current implementation boundary
 
-The current branch provides a dashboard UI and a protected, non-executing preview API. It does **not** connect to customer hosts, execute Ansible, persist job history, collect telemetry, or provide a production approval workflow.
+The current branch provides a dashboard UI, authenticated inventory/ontology read APIs, admin-only inventory and ontology write APIs, and a protected, non-executing preview API. Inventory assets, ontology concepts, and directed relations are persisted through Drizzle/MySQL after the included migration is applied. It does **not** connect to customer hosts, execute Ansible, persist job history, collect telemetry, or provide a production approval workflow.
 
 The dashboard values and queue rows are demo fixtures and are labelled as such in the UI and API response.
 
@@ -18,7 +18,7 @@ The dashboard values and queue rows are demo fixtures and are labelled as such i
 8. The system records an append-only audit event and job result.
 9. A failed post-check may trigger a separately approved rollback plan.
 
-## Required production components
+## Implemented foundation in this branch\n\n- `automation_assets`: asset key, display name, type, environment, network zone, owner, optional hostname, lifecycle status, and metadata. New records start in `DISCOVERED`.\n- `ontology_concepts`: unique IRI, label, typed concept class, and description.\n- `ontology_relations`: directed subject-predicate-object links with foreign keys to existing concept IRIs.\n- `automation.inventory.list` and `automation.ontology.snapshot`: authenticated reads.\n- `automation.inventory.register`, `automation.ontology.createConcept`, and `automation.ontology.createRelation`: administrator-only writes.\n- The UI displays persisted inventory and ontology records and reports unavailable database/migrations instead of substituting demo records.\n- Migration: `drizzle/0002_weaid_inventory_ontology.sql`; journal entry registered in `drizzle/meta/_journal.json`.\n\nImportant: registering an asset does not authorize it for automation. Inventory data is not yet an execution allowlist, and no host connection is attempted. Database credentials and migration execution must be configured in the deployment environment.\n\n## Required production components
 
 - **Inventory provider:** asset IDs, host groups, environment labels, ownership, network zone, OS and agent connectivity.
 - **Ontology service:** Service, Application, Host, NetworkZone, Playbook, Policy, ChangeRequest, Execution, and Evidence entities with typed relations.
@@ -57,7 +57,7 @@ Every transition must be server-side validated and audited. The browser must nev
 ## Deployment prerequisites
 
 Before production rollout, configure and verify:
-- Database migrations for inventory, change requests, jobs, approvals, execution events, and audit records.
+- Apply the included inventory/ontology migration and configure `DATABASE_URL`; add further migrations for change requests, jobs, approvals, execution events, and audit records.
 - SSO/OIDC roles for requester, operator, approver, and auditor.
 - Secrets manager integration and executor service identity.
 - Ansible Runner worker image, pinned Ansible collections, signed playbook source, and approved inventories.
@@ -66,7 +66,7 @@ Before production rollout, configure and verify:
 
 ## Current API behavior
 
-- automation.dashboard: returns explicitly labelled demo fixtures.
+- automation.dashboard: returns explicitly labelled demo fixtures.\n- automation.inventory.*: authenticated inventory read and admin-only registration backed by MySQL.\n- automation.ontology.*: authenticated ontology snapshot and admin-only concept/relation writes backed by MySQL.
 - automation.jobs: returns demo job fixtures.
 - automation.dryRun: authenticated preview-plan response only; does not execute a process or contact a host.
 - automation.approve: admin-gated placeholder that intentionally refuses approval until durable job and approval storage exists.
