@@ -1,5 +1,5 @@
 import { createContext } from "../../server/_core/context";
-import { evaluateAutomationPolicy, listAutomationAssets, resolveOntologyQuestion } from "../../server/db";
+import { evaluateAutomationPolicy, listAutomationAssets, resolveOntologyQuestion, listAutomationMetrics, listAutomationLogs, listAutomationAlerts, listAutomationIncidents, listAutomationJobs, getAutomationJobDetail } from "../../server/db";
 
 const base = () => (process.env.OPENJARVIS_URL || "").replace(/\/+$/, "");
 const authHeaders = (): Record<string, string> => process.env.OPENJARVIS_API_KEY ? { "content-type": "application/json", authorization: `Bearer ${process.env.OPENJARVIS_API_KEY}` } : { "content-type": "application/json" };
@@ -8,6 +8,12 @@ const tools = [
   { type: "function", function: { name: "weaid_query_ontology", description: "Query persisted WeAid ontology. Use this before guessing asset relationships or operational context.", parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] } } },
   { type: "function", function: { name: "weaid_list_assets", description: "List persisted WeAid inventory assets. Never invent an asset key.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "weaid_check_policy", description: "Evaluate WeAid automation policy for a known asset and playbook. Never executes Ansible.", parameters: { type: "object", properties: { assetKey: { type: "string" }, playbookId: { type: "string" } }, required: ["assetKey", "playbookId"] } } },
+  { type: "function", function: { name: "weaid_get_dependencies", description: "Return ontology relations and asset links relevant to an asset.", parameters: { type: "object", properties: { assetKey: { type: "string" } }, required: ["assetKey"] } } },
+  { type: "function", function: { name: "weaid_get_metrics", description: "Read persisted telemetry metrics. Do not invent values.", parameters: { type: "object", properties: { assetKey: { type: "string" }, metricName: { type: "string" } } } } },
+  { type: "function", function: { name: "weaid_search_logs", description: "Search persisted operational logs. Do not invent logs.", parameters: { type: "object", properties: { assetKey: { type: "string" }, level: { type: "string" } } } } },
+  { type: "function", function: { name: "weaid_get_alerts", description: "Read persisted alerts and severity.", parameters: { type: "object", properties: { status: { type: "string" } } } } },
+  { type: "function", function: { name: "weaid_get_incidents", description: "Read persisted incidents and root cause state.", parameters: { type: "object", properties: { status: { type: "string" } } } } },
+  { type: "function", function: { name: "weaid_get_job_status", description: "Read a persisted automation job and immutable approval events.", parameters: { type: "object", properties: { jobId: { type: "string" } }, required: ["jobId"] } } },
 ];
 
 export default async function handler(req: any, res: any) {
@@ -47,6 +53,14 @@ export default async function handler(req: any, res: any) {
           if (call.function?.name === "weaid_query_ontology") toolResult = await resolveOntologyQuestion(String(args.question || ""), ctx.user.id, ctx.user.role === "admin");
           else if (call.function?.name === "weaid_list_assets") toolResult = await listAutomationAssets();
           else if (call.function?.name === "weaid_check_policy") toolResult = await evaluateAutomationPolicy(String(args.assetKey || ""), String(args.playbookId || ""));
+          else if (call.function?.name === "weaid_get_dependencies") {
+            const context = await resolveOntologyQuestion(`자산 ${String(args.assetKey || "")}의 의존 관계와 연결 관계`, ctx.user.id, ctx.user.role === "admin");
+            toolResult = { matchedAssets: context.matchedAssets, matchedConcepts: context.matchedConcepts, triples: context.triples };
+          } else if (call.function?.name === "weaid_get_metrics") toolResult = await listAutomationMetrics(args.assetKey ? String(args.assetKey) : undefined, args.metricName ? String(args.metricName) : undefined);
+          else if (call.function?.name === "weaid_search_logs") toolResult = await listAutomationLogs(args.assetKey ? String(args.assetKey) : undefined, args.level ? String(args.level) as any : undefined);
+          else if (call.function?.name === "weaid_get_alerts") toolResult = await listAutomationAlerts(args.status ? String(args.status) as any : undefined);
+          else if (call.function?.name === "weaid_get_incidents") toolResult = await listAutomationIncidents(args.status ? String(args.status) as any : undefined);
+          else if (call.function?.name === "weaid_get_job_status") toolResult = await getAutomationJobDetail(String(args.jobId || ""));
           else toolResult = { error: "Unknown WeAid tool" };
         } catch (error) {
           toolResult = { error: error instanceof Error ? error.message : "Tool execution failed" };
