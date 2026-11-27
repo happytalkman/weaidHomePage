@@ -521,10 +521,27 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     })),
   ];
   const relationTerms = terms.filter((term) => Object.values(predicateAliases).flat().some((alias) => normalize(alias).includes(term) || term.includes(normalize(alias))));
+  const subjectCandidates = selectedConcepts.filter((concept) => includesTerm(concept.label) || includesTerm(concept.conceptType)).slice(0, 5);
+  const assetSubjectCandidates = selectedAssets.filter((asset) => includesTerm(asset.displayName) || includesTerm(asset.assetKey)).slice(0, 5);
+  const predicateCandidate = matchedRelations[0]?.predicate ?? Object.entries(predicateAliases).find(([, aliases]) => aliases.some((alias) => q.includes(normalize(alias))))?.[0] ?? relationTerms[0] ?? "relatedTo";
+  const objectCandidates = matchedRelations.length
+    ? matchedRelations.slice(0, 5).map((relation) => labelByIri.get(relation.objectIri) ?? relation.objectIri)
+    : selectedConcepts.filter((concept) => !subjectCandidates.some((subject) => subject.iri === concept.iri)).slice(0, 5).map((concept) => concept.label);
+  const parsedSPO = {
+    subject: assetSubjectCandidates[0]?.displayName ?? subjectCandidates[0]?.label ?? terms[0] ?? "Unknown",
+    predicate: predicateCandidate,
+    object: objectCandidates[0] ?? terms.find((term) => term !== (assetSubjectCandidates[0]?.displayName ?? subjectCandidates[0]?.label)) ?? "Unknown",
+    candidates: {
+      subjects: [...assetSubjectCandidates.map((asset) => asset.displayName), ...subjectCandidates.map((concept) => concept.label)].slice(0, 5),
+      predicates: [...new Set([predicateCandidate, ...Object.keys(predicateAliases).filter((key) => predicateMatch(key))])].slice(0, 5),
+      objects: objectCandidates,
+    },
+  };
   const questionIntent = /실행|변경|배포|재시작|승인|작업/.test(q) ? "ACTION_CONTEXT" : /의존|관계|연결|구성|구조/.test(q) ? "RELATIONSHIP_CONTEXT" : "ENTITY_CONTEXT";
   return {
     question,
     questionIntent,
+    parsedSPO,
     matchedTerms: terms,
     matchedConceptCount: matchedConcepts.length,
     nodes,
