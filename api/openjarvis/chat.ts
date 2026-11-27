@@ -2,7 +2,7 @@ import { createContext } from "../../server/_core/context";
 import { evaluateAutomationPolicy, listAutomationAssets, resolveOntologyQuestion } from "../../server/db";
 
 const base = () => (process.env.OPENJARVIS_URL || "").replace(/\/+$/, "");
-const authHeaders = () => process.env.OPENJARVIS_API_KEY ? { "content-type": "application/json", authorization: `Bearer ${process.env.OPENJARVIS_API_KEY}` } : { "content-type": "application/json" };
+const authHeaders = (): Record<string, string> => process.env.OPENJARVIS_API_KEY ? { "content-type": "application/json", authorization: `Bearer ${process.env.OPENJARVIS_API_KEY}` } : { "content-type": "application/json" };
 
 const tools = [
   { type: "function", function: { name: "weaid_query_ontology", description: "Query persisted WeAid ontology. Use this before guessing asset relationships or operational context.", parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] } } },
