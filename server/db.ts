@@ -434,6 +434,11 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     instanceOf: ["유형", "인스턴스", "instance"],
     manages: ["관리", "담당", "manage"],
     connectsTo: ["연결", "connect"],
+    DEPENDS_ON: ["의존", "종속", "depends"],
+    PROVIDES: ["제공", "provides"],
+    LOCATED_IN: ["위치", "소속", "located"],
+    INSTANCE_OF: ["유형", "인스턴스", "instance"],
+    MANAGED_BY: ["관리", "담당", "manage"],
   };
   const predicateMatch = (predicate: string) => {
     const aliases = predicateAliases[predicate] ?? [predicate.toLocaleLowerCase()];
