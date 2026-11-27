@@ -22,17 +22,26 @@ Dashboard metrics and the sample Automation Queue remain demo fixtures and are l
 
 - `automation_assets`: asset key, display name, type, environment, network zone, owner, optional trusted-source hostname field, lifecycle status, and metadata. New records start in `DISCOVERED`. Manual registration deliberately does not accept hostnames; a future trusted discovery adapter must populate them.
 - `ontology_concepts`: unique IRI, label, typed concept class, and description.
-- `ontology_relations`: directed subject-predicate-object links with foreign keys to existing concept IRIs.\n- `automation_asset_concept_links`: governed links from an inventory asset to an ontology concept using `INSTANCE_OF`, `LOCATED_IN`, `MANAGED_BY`, `DEPENDS_ON`, or `PROVIDES`.
+- `ontology_relations`: directed subject-predicate-object links with foreign keys to existing concept IRIs.
+- `automation_asset_concept_links`: governed links from an inventory asset to an ontology concept using `INSTANCE_OF`, `LOCATED_IN`, `MANAGED_BY`, `DEPENDS_ON`, or `PROVIDES`.
 - `automation.inventory.list` and `automation.ontology.snapshot`: authenticated reads.
 - `automation.inventory.register`, `automation.inventory.setStatus`, `automation.ontology.createConcept`, and `automation.ontology.createRelation`: administrator-only writes.
 - `automation.policy.list` and `automation.policy.evaluate`: authenticated policy reads/evaluation.
-- `automation.policy.create`: administrator-only policy authoring.\n- `automation.ontology.linkAsset`: administrator-only inventory-to-ontology mapping; both asset and concept must exist.\n- `automation_jobs`: durable request record with idempotency key, immutable plan JSON/hash, policy result, requester, and 24-hour approval expiry.\n- `automation_job_approvals`: one approval/rejection decision per job; requester cannot approve their own request.\n- `automation_job_events`: append-only request/approval/expiry event history.\n- `automation.jobs.request`, `list`, `get`, and `decide`: persisted job lifecycle APIs; non-admin users only see their own requests.\n- The UI shows the persisted job queue and allows a different administrator to approve/reject eligible requests.
+- `automation.policy.create`: administrator-only policy authoring.
+- `automation.ontology.linkAsset`: administrator-only inventory-to-ontology mapping; both asset and concept must exist.
+- `automation_jobs`: durable request record with idempotency key, immutable plan JSON/hash, policy result, requester, and 24-hour approval expiry.
+- `automation_job_approvals`: one approval/rejection decision per job; requester cannot approve their own request.
+- `automation_job_events`: append-only request/approval/expiry event history.
+- `automation.jobs.request`, `list`, `get`, and `decide`: persisted job lifecycle APIs; non-admin users only see their own requests.
+- The UI shows the persisted job queue and allows a different administrator to approve/reject eligible requests.
 - The UI displays persisted inventory, ontology, and policy records and reports unavailable database/migrations instead of substituting demo records.
 - Migration: `drizzle/0002_weaid_inventory_ontology.sql`; journal entry registered in `drizzle/meta/_journal.json`.
 
 Important: registering an asset does not authorize it for automation. New assets start as `DISCOVERED`; only an administrator can change lifecycle status. The evaluator denies non-`ACTIVE` assets, missing `INSTANCE_OF` mappings, and mismatched ontology concept types; it also denies by default when no policy matches. Policy priority is ascending (lower number first); DENY wins ties. An ALLOW result can create an approval request but never authorizes execution. The immutable job plan stores the resolved ontology context and policy result. Approval is requester/approver separated, expires after 24 hours, and records the immutable plan hash; it still lacks MFA/SSO and enterprise approval delegation. An APPROVED job is not executed. Inventory data is not an execution allowlist, and no host connection is attempted. Database credentials and migration execution must be configured in the deployment environment.
 
-Policy migration: `drizzle/0003_weaid_policy_engine.sql`.\nJob/approval migration: `drizzle/0004_weaid_job_approval.sql`.\nAsset-to-ontology mapping migration: `drizzle/0005_weaid_asset_ontology_links.sql`.
+Policy migration: `drizzle/0003_weaid_policy_engine.sql`.
+Job/approval migration: `drizzle/0004_weaid_job_approval.sql`.
+Asset-to-ontology mapping migration: `drizzle/0005_weaid_asset_ontology_links.sql`.
 
 ## Required production components
 
