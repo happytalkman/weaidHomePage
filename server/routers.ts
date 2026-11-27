@@ -59,7 +59,7 @@ export const appRouter = router({
           environment: z.enum(["DEV", "STAGING", "PROD"]),
           networkZone: z.string().trim().min(1).max(80),
           owner: z.string().trim().min(1).max(120),
-          hostname: z.string().trim().max(255).regex(/^(?=.{1,255}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/).optional(),
+          hostname: z.string().trim().max(255).regex(/^(?=.{1,255}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/).optional(),
           metadata: z.string().max(4000).optional(),
         }))
         .mutation(async ({ input }) => {
