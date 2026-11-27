@@ -48,3 +48,49 @@ export const enrollments = mysqlTable("enrollments", {
 
 export type Enrollment = typeof enrollments.$inferSelect;
 export type InsertEnrollment = typeof enrollments.$inferInsert;
+
+
+/**
+ * WeAid infrastructure inventory. Host connection details are stored as metadata
+ * only; this table is not an execution allowlist until reviewed by an operator.
+ */
+export const automationAssets = mysqlTable("automation_assets", {
+  id: int("id").autoincrement().primaryKey(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().unique(),
+  displayName: varchar("displayName", { length: 160 }).notNull(),
+  assetType: mysqlEnum("assetType", ["SERVER", "VM", "NETWORK", "APPLICATION"]).notNull(),
+  environment: mysqlEnum("environment", ["DEV", "STAGING", "PROD"]).notNull(),
+  networkZone: varchar("networkZone", { length: 80 }).notNull(),
+  owner: varchar("owner", { length: 120 }).notNull(),
+  hostname: varchar("hostname", { length: 255 }),
+  status: mysqlEnum("status", ["DISCOVERED", "ACTIVE", "MAINTENANCE", "RETIRED"]).default("DISCOVERED").notNull(),
+  metadata: text("metadata"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export type AutomationAsset = typeof automationAssets.$inferSelect;
+export type InsertAutomationAsset = typeof automationAssets.$inferInsert;
+
+/** Semantic ontology concepts (TBox vocabulary and governed domain concepts). */
+export const ontologyConcepts = mysqlTable("ontology_concepts", {
+  id: int("id").autoincrement().primaryKey(),
+  iri: varchar("iri", { length: 255 }).notNull().unique(),
+  label: varchar("label", { length: 160 }).notNull(),
+  conceptType: mysqlEnum("conceptType", ["SERVICE", "APPLICATION", "HOST", "NETWORK_ZONE", "POLICY", "PLAYBOOK"]).notNull(),
+  description: text("description"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export type OntologyConcept = typeof ontologyConcepts.$inferSelect;
+export type InsertOntologyConcept = typeof ontologyConcepts.$inferInsert;
+
+/** Directed RDF-like subject-predicate-object links between governed concepts. */
+export const ontologyRelations = mysqlTable("ontology_relations", {
+  id: int("id").autoincrement().primaryKey(),
+  subjectIri: varchar("subjectIri", { length: 255 }).notNull(),
+  predicate: varchar("predicate", { length: 120 }).notNull(),
+  objectIri: varchar("objectIri", { length: 255 }).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+export type OntologyRelation = typeof ontologyRelations.$inferSelect;
+export type InsertOntologyRelation = typeof ontologyRelations.$inferInsert;
