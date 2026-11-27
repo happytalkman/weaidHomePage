@@ -116,6 +116,6 @@ export const automationPolicies = mysqlTable("automation_policies", {
   description: text("description"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, (table) => [index("automation_policies_priority_idx").on(table.enabled, table.priority, table.id)]);
 export type AutomationPolicy = typeof automationPolicies.$inferSelect;
 export type InsertAutomationPolicy = typeof automationPolicies.$inferInsert;
