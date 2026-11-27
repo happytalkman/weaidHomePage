@@ -36,6 +36,13 @@
       "when": 1795780200000,
       "tag": "0004_weaid_job_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1795780300000,
+      "tag": "0005_weaid_asset_ontology_links",
+      "breakpoints": true
     }
   ]
 }
