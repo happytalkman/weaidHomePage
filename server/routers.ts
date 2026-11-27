@@ -6,7 +6,14 @@ import { notifyOwner } from "./_core/notification";
 import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus } from "./db";
 import { z } from "zod";
 
-const enrollmentInput = z.object({
+
+const automationJobs = [
+  { id: "JOB-001", state: "RUNNING", title: "web-prod rolling restart", target: "web-prod-01 ~ 08", progress: 72 },
+  { id: "JOB-002", state: "APPROVAL", title: "DB patch 2026.11.27", target: "변경관리 정책 #CHG-218", progress: 0 },
+  { id: "JOB-003", state: "SUCCESS", title: "백업 무결성 검사", target: "storage-cluster-a", progress: 100 },
+  { id: "JOB-004", state: "DRY-RUN", title: "Firewall policy sync", target: "security-zone-02", progress: 0 },
+];
+\nconst enrollmentInput = z.object({
   name: z.string().min(1, "Name is required").max(200),
   email: z.string().email("Invalid email address").max(320),
   phone: z.string().max(30).optional(),
@@ -30,7 +37,24 @@ export const appRouter = router({
     }),
   }),
 
-  enrollment: router({
+
+  automation: router({
+    dashboard: publicProcedure.query(() => ({
+      metrics: { servers: 128, successRate: 96.8, runningPlaybooks: 24, approvals: 7, criticalAlerts: 0, auditRetentionDays: 31 },
+      jobs: automationJobs,
+      modules: ["ops", "performance", "inventory", "change", "security", "backup"],
+      topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"] },
+    })),
+    dryRun: publicProcedure.input(z.object({ title: z.string().min(1).max(200), target: z.string().min(1).max(200) })).mutation(({ input }) => ({
+      id: `DRY-${Date.now()}`, state: "DRY-RUN", title: input.title, target: input.target, result: "SAFE", changed: 0,
+      steps: ["Validate inventory", "Check policy", "Resolve dependencies", "Preview playbook", "Await approval"],
+    })),
+    approve: publicProcedure.input(z.object({ jobId: z.string().min(1) })).mutation(({ input }) => ({
+      success: true, jobId: input.jobId, state: "APPROVED", message: "변경 승인 후 실행 단계로 이동합니다.",
+    })),
+    jobs: publicProcedure.query(() => automationJobs),
+  }),
+\n  enrollment: router({
     /**
      * Public: Submit a new enrollment (no login required).
      */
