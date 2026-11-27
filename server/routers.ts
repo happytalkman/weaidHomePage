@@ -7,13 +7,13 @@ import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentS
 import { z } from "zod";
 
 
+// Demo-only records. Replace with persisted inventory/job tables before production use.
 const automationJobs = [
-  { id: "JOB-001", state: "RUNNING", title: "web-prod rolling restart", target: "web-prod-01 ~ 08", progress: 72 },
-  { id: "JOB-002", state: "APPROVAL", title: "DB patch 2026.11.27", target: "변경관리 정책 #CHG-218", progress: 0 },
-  { id: "JOB-003", state: "SUCCESS", title: "백업 무결성 검사", target: "storage-cluster-a", progress: 100 },
-  { id: "JOB-004", state: "DRY-RUN", title: "Firewall policy sync", target: "security-zone-02", progress: 0 },
+  { id: "DEMO-JOB-001", state: "DEMO", title: "web-prod rolling restart", target: "sample inventory · web-prod-01 ~ 08", progress: 72 },
+  { id: "DEMO-JOB-002", state: "DEMO", title: "DB patch preview", target: "sample change · CHG-218", progress: 0 },
+  { id: "DEMO-JOB-003", state: "DEMO", title: "Backup integrity check", target: "sample storage cluster", progress: 100 },
 ];
-\nconst enrollmentInput = z.object({
+const enrollmentInput = z.object({
   name: z.string().min(1, "Name is required").max(200),
   email: z.string().email("Invalid email address").max(320),
   phone: z.string().max(30).optional(),
@@ -39,22 +39,52 @@ export const appRouter = router({
 
 
   automation: router({
+    // This endpoint intentionally returns clearly labelled sample data until a real
+    // inventory/metrics provider and persistent job store are configured.
     dashboard: publicProcedure.query(() => ({
-      metrics: { servers: 128, successRate: 96.8, runningPlaybooks: 24, approvals: 7, criticalAlerts: 0, auditRetentionDays: 31 },
+      mode: "DEMO" as const,
+      metrics: { servers: 128, successRate: 96.8, runningPlaybooks: 0, approvals: 0, criticalAlerts: 0, auditRetentionDays: 0 },
       jobs: automationJobs,
       modules: ["ops", "performance", "inventory", "change", "security", "backup"],
       topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"] },
+      notice: "표시된 수치는 데모 데이터이며 실제 인프라 상태가 아닙니다.",
     })),
-    dryRun: publicProcedure.input(z.object({ title: z.string().min(1).max(200), target: z.string().min(1).max(200) })).mutation(({ input }) => ({
-      id: `DRY-${Date.now()}`, state: "DRY-RUN", title: input.title, target: input.target, result: "SAFE", changed: 0,
-      steps: ["Validate inventory", "Check policy", "Resolve dependencies", "Preview playbook", "Await approval"],
-    })),
-    approve: publicProcedure.input(z.object({ jobId: z.string().min(1) })).mutation(({ input }) => ({
-      success: true, jobId: input.jobId, state: "APPROVED", message: "변경 승인 후 실행 단계로 이동합니다.",
-    })),
-    jobs: publicProcedure.query(() => automationJobs),
+    // Generates a non-executing preview only. No shell command or remote host is invoked.
+    dryRun: protectedProcedure
+      .input(z.object({
+        title: z.string().trim().min(1).max(200),
+        target: z.string().trim().min(1).max(200),
+        playbook: z.string().trim().min(1).max(120).default("site.yml"),
+      }))
+      .mutation(({ input, ctx }) => ({
+        id: `PREVIEW-${Date.now()}`,
+        state: "PREVIEW_ONLY" as const,
+        requestedBy: ctx.user.id,
+        title: input.title,
+        target: input.target,
+        playbook: input.playbook,
+        executionStarted: false,
+        result: "NOT_EXECUTED" as const,
+        steps: [
+          "Validate request schema",
+          "Resolve inventory (not connected)",
+          "Evaluate policy (not connected)",
+          "Render Ansible command preview (not executed)",
+          "Require administrator approval and executor configuration",
+        ],
+      })),
+    // Approval is an authorization gate placeholder; it deliberately does not launch jobs.
+    approve: adminProcedure
+      .input(z.object({ jobId: z.string().trim().min(1).max(100) }))
+      .mutation(({ input }) => ({
+        success: false as const,
+        jobId: input.jobId,
+        state: "BLOCKED" as const,
+        message: "실제 Job 저장소와 승인 워크플로가 연결되기 전에는 승인/실행할 수 없습니다.",
+      })),
+    jobs: publicProcedure.query(() => ({ mode: "DEMO" as const, items: automationJobs })),
   }),
-\n  enrollment: router({
+  enrollment: router({
     /**
      * Public: Submit a new enrollment (no login required).
      */
