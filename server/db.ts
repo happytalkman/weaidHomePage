@@ -459,10 +459,49 @@ export async function listAutomationIncidents(status?: InsertAutomationIncident[
 export async function createAutomationAlert(input: InsertAutomationAlert) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+  const asset = await db.select({ assetKey: automationAssets.assetKey }).from(automationAssets).where(eq(automationAssets.assetKey, input.assetKey)).limit(1);
+  if (!asset.length) throw new Error(`ASSET_NOT_FOUND:${input.assetKey}`);
   const existing = await db.select().from(automationAlerts).where(eq(automationAlerts.alertKey, input.alertKey)).limit(1);
   if (existing.length) return { id: existing[0].id, deduplicated: true };
   const result = await db.insert(automationAlerts).values(input);
   return { id: Number((result as any)[0]?.insertId), deduplicated: false };
+}
+
+export async function correlateAlertToIncident(alert: AutomationAlert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const windowStart = new Date(alert.observedAt.getTime() - 10 * 60 * 1000);
+  const existing = await db.select().from(automationIncidents)
+    .where(eq(automationIncidents.status, "OPEN"))
+    .orderBy(desc(automationIncidents.updatedAt)).limit(100);
+  const candidate = existing.find(incident => {
+    const ids = String(incident.alertIds || "").split(",").map(v => v.trim()).filter(Boolean);
+    const incidentTime = incident.updatedAt.getTime();
+    return incidentTime >= windowStart.getTime() &&
+      (ids.includes(String(alert.id)) || incident.title.toLocaleLowerCase().includes(alert.assetKey.toLocaleLowerCase()));
+  });
+  if (candidate) {
+    const ids = Array.from(new Set([
+      ...String(candidate.alertIds || "").split(",").map(v => v.trim()).filter(Boolean),
+      String(alert.id),
+    ]));
+    await db.update(automationIncidents).set({
+      alertIds: ids.join(","),
+      severity: candidate.severity === "CRITICAL" || alert.severity === "CRITICAL" ? "CRITICAL" : candidate.severity === "WARN" || alert.severity === "WARN" ? "WARN" : "INFO",
+      updatedAt: new Date(),
+    }).where(eq(automationIncidents.id, candidate.id));
+    return { incidentId: candidate.id, created: false, correlated: true };
+  }
+  const incidentKey = `INC-${alert.assetKey}-${alert.ruleName}-${alert.observedAt.getTime()}`;
+  const result = await db.insert(automationIncidents).values({
+    incidentKey,
+    title: `[${alert.severity}] ${alert.assetKey} · ${alert.ruleName}`,
+    severity: alert.severity,
+    status: "OPEN",
+    rootCause: null,
+    alertIds: String(alert.id),
+  });
+  return { incidentId: Number((result as any)[0]?.insertId), created: true, correlated: false };
 }
 
 export async function createAutomationIncident(input: InsertAutomationIncident) {
