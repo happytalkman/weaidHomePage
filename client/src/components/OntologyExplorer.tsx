@@ -18,6 +18,10 @@ type GraphLink = SimulationLinkDatum<GraphNode> & {
 type ContextResult = {
   question: string;
   questionIntent: string;
+  parsedSPO: {
+    subject:string; predicate:string; object:string;
+    candidates:{subjects:string[];predicates:string[];objects:string[]};
+  };
   matchedTerms: string[];
   matchedConceptCount: number;
   nodes: Array<{id:string;label:string;layer:Layer;kind:string;detail:string;iri?:string;assetKey?:string}>;
@@ -105,6 +109,15 @@ export default function OntologyExplorer() {
           {nodes.map(node=>{const p=display(node.id),meta=layerMeta[node.layer],active=selected===node.id;return <g key={node.id} onClick={()=>{setSelected(node.id);setSelectedTriple(null)}} style={{cursor:"pointer"}}><circle cx={p.x} cy={p.y} r={active?25:19} fill={meta.color} fillOpacity={active?".35":".16"} stroke={meta.color} strokeWidth={active?3:1.5}/><circle cx={p.x} cy={p.y} r="4" fill={meta.color}/><text x={p.x} y={p.y+34} textAnchor="middle" fill="#e5eeeb" fontSize="11" fontWeight="600">{node.label.length>19?node.label.slice(0,18)+"…":node.label}</text><text x={p.x} y={p.y+47} textAnchor="middle" fill="#91a39d" fontSize="8">{node.kind}</text></g>})}
           {!nodes.length&&<text x="500" y="270" textAnchor="middle" fill="#91a39d" fontSize="14">질의를 실행하면 연결된 온톨로지 노드가 표시됩니다.</text>}
         </svg>:<OntologyScene3D nodes={nodes} triples={triples} selectedId={selected} onSelect={handleNodeSelect} onSelectTriple={handleTripleSelect}/>}</div>
+      <div className="mt-3 rounded-xl border border-cyan-300/10 bg-cyan-300/[.025] p-3">
+        <div className="mb-2 flex items-center gap-2 text-[10px] font-bold text-cyan-100"><BrainCircuit className="size-3.5"/>PARSED S-P-O</div>
+        <div className="grid gap-2 md:grid-cols-3">
+          <div className="rounded-lg border border-white/[.07] p-2"><div className="text-[8px] tracking-wider text-white/30">SUBJECT</div><div className="mt-1 truncate text-xs text-white/80">{result.parsedSPO.subject}</div></div>
+          <div className="rounded-lg border border-cyan-300/10 p-2"><div className="text-[8px] tracking-wider text-cyan-100/35">PREDICATE</div><div className="mt-1 truncate text-xs font-semibold text-cyan-100">{result.parsedSPO.predicate}</div></div>
+          <div className="rounded-lg border border-white/[.07] p-2"><div className="text-[8px] tracking-wider text-white/30">OBJECT</div><div className="mt-1 truncate text-xs text-white/80">{result.parsedSPO.object}</div></div>
+        </div>
+        <div className="mt-2 text-[9px] text-white/30">후보 Subject: {result.parsedSPO.candidates.subjects.join(" · ")||"—"} · Predicate: {result.parsedSPO.candidates.predicates.join(" · ")||"—"} · Object: {result.parsedSPO.candidates.objects.join(" · ")||"—"}</div>
+      </div>
       <div className="mt-3 grid gap-3 lg:grid-cols-[1.2fr_.8fr]">
         <div className="rounded-xl border border-white/[.08] p-3"><div className="mb-2 text-[10px] font-bold text-white/65">S-P-O TRIPLE EXPLORER</div>{triples.length?triples.slice(0,12).map((triple,i)=><div key={i} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-white/[.06] py-2 text-[10px]"><span className="truncate text-white/75">{triple.subject}</span><span className="rounded bg-cyan-300/10 px-2 py-1 text-[9px] text-cyan-100">{triple.predicate}</span><span className="truncate text-white/75">{triple.object}</span></div>):<p className="text-[10px] text-white/35">질의와 연결된 S-P-O 관계가 없습니다. 개념과 자산 간 링크를 먼저 등록해 주세요.</p>}</div>
         <div className="rounded-xl border border-white/[.08] p-3"><div className="mb-2 flex items-center gap-2 text-[10px] font-bold text-white/65"><Info className="size-3"/> SELECTED NODE / EDGE</div>{selectedTriple?<><div className="text-[9px] font-bold" style={{color:layerMeta[selectedTriple.layer].color}}>{selectedTriple.layer} · EDGE / PREDICATE</div><div className="mt-3 text-xs font-bold text-white/80">{selectedTriple.subject}</div><div className="my-2 inline-flex rounded bg-cyan-300/10 px-2 py-1 text-[10px] text-cyan-100">{selectedTriple.predicate}</div><div className="text-xs font-bold text-white/80">{selectedTriple.object}</div><p className="mt-3 text-[9px] text-white/35">Subject → Predicate → Object</p></>:selectedNode?<><div className="text-sm font-bold" style={{color:layerMeta[selectedNode.layer].color}}>{selectedNode.label}</div><div className="mt-1 text-[9px] text-white/40">{selectedNode.layer} · {selectedNode.kind}</div><p className="mt-3 break-words text-[10px] leading-5 text-white/65">{selectedNode.detail}</p>{selectedNode.iri&&<p className="mt-2 break-all font-mono text-[9px] text-white/30">{selectedNode.iri}</p>}</>:<p className="text-[10px] text-white/35">그래프의 노드 또는 엣지를 선택하면 개념과 S-P-O 맥락을 확인할 수 있습니다.</p>}</div>
