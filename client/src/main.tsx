@@ -1,4 +1,4 @@
-import { Component, lazy, ReactNode, Suspense } from "react";
+import { Component, lazy, ReactNode, Suspense, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from "@shared/const";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -78,7 +78,7 @@ class BootstrapErrorBoundary extends Component<
   }
 }
 
-function BootShell() {
+function dismissLegacyBootFallback() {\n  const fallback = document.getElementById("weaid-boot-fallback");\n  if (fallback) fallback.remove();\n}\n\nfunction BootReady() {\n  useEffect(() => {\n    dismissLegacyBootFallback();\n  }, []);\n  return <App />;\n}\n\nfunction BootShell() {
   return (
     <div style={{minHeight:"100vh",background:"#050d0c",color:"#e8f2ef",display:"flex",alignItems:"center",justifyContent:"center",padding:24,fontFamily:"system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"}}>
       <div style={{width:"min(920px,100%)",textAlign:"center"}}>
