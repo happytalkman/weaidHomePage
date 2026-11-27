@@ -43,6 +43,13 @@
       "when": 1795780300000,
       "tag": "0005_weaid_asset_ontology_links",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1795780300000,
+      "tag": "0003_automation_asset_concept_links",
+      "breakpoints": true
     }
   ]
 }
