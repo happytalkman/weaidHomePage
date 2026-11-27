@@ -1,4 +1,4 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { index, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -91,6 +91,9 @@ export const ontologyRelations = mysqlTable("ontology_relations", {
   predicate: varchar("predicate", { length: 120 }).notNull(),
   objectIri: varchar("objectIri", { length: 255 }).notNull().references(() => ontologyConcepts.iri, { onDelete: "restrict" }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("ontology_relations_subject_idx").on(table.subjectIri),
+  index("ontology_relations_object_idx").on(table.objectIri),
+]);
 export type OntologyRelation = typeof ontologyRelations.$inferSelect;
 export type InsertOntologyRelation = typeof ontologyRelations.$inferInsert;
