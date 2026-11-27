@@ -189,5 +189,5 @@ export default function OntologyScene3D({nodes,triples,selectedId,onSelect,onSel
     };
   },[nodes,triples,selectedId,onSelect,onSelectTriple]);
 
-  return <div ref={mountRef} className="h-[520px] w-full touch-none overflow-hidden rounded-xl bg-[#030b0a]" />;
+  return <div className="relative"><div ref={mountRef} className="h-[520px] w-full touch-none overflow-hidden rounded-xl bg-[#030b0a]" /><div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-white/10 bg-black/55 px-2 py-1 text-[9px] text-white/45">Drag: rotate · Wheel: zoom · Click: inspect node / edge</div></div>;
 }
