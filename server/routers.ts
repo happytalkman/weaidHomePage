@@ -3,7 +3,7 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
-import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink, resolveOntologyQuestion } from "./db";
+import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink, resolveOntologyQuestion, ingestAutomationMetrics, ingestAutomationLogs, listAutomationMetrics, listAutomationLogs, listAutomationAlerts, listAutomationIncidents, createAutomationAlert, createAutomationIncident } from "./db";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -182,6 +182,16 @@ export const appRouter = router({
             throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Policy evaluation unavailable. Configure DATABASE_URL and apply migrations." });
           }
         }),
+    }),
+    observability: router({
+      metrics: protectedProcedure.input(z.object({ assetKey: z.string().optional(), metricName: z.string().optional() })).query(async ({ input }) => listAutomationMetrics(input.assetKey, input.metricName)),
+      logs: protectedProcedure.input(z.object({ assetKey: z.string().optional(), level: z.enum(["DEBUG","INFO","WARN","ERROR","FATAL"]).optional() })).query(async ({ input }) => listAutomationLogs(input.assetKey, input.level)),
+      alerts: protectedProcedure.input(z.object({ status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).optional() })).query(async ({ input }) => listAutomationAlerts(input.status)),
+      incidents: protectedProcedure.input(z.object({ status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).optional() })).query(async ({ input }) => listAutomationIncidents(input.status)),
+      ingestMetrics: adminProcedure.input(z.object({ rows: z.array(z.object({ assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), metricName: z.string().trim().min(1).max(120), metricValue: z.string().trim().max(64), unit: z.string().max(32).optional(), source: z.string().trim().min(1).max(80), observedAt: z.coerce.date().optional() })).max(500) })).mutation(async ({ input }) => ingestAutomationMetrics(input.rows)),
+      ingestLogs: adminProcedure.input(z.object({ rows: z.array(z.object({ assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), level: z.enum(["DEBUG","INFO","WARN","ERROR","FATAL"]), message: z.string().min(1).max(10000), source: z.string().trim().min(1).max(80), correlationId: z.string().max(128).optional(), observedAt: z.coerce.date().optional() })).max(500) })).mutation(async ({ input }) => ingestAutomationLogs(input.rows)),
+      createAlert: adminProcedure.input(z.object({ alertKey: z.string().trim().min(1).max(120), assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), severity: z.enum(["INFO","WARN","CRITICAL"]), ruleName: z.string().trim().min(1).max(160), status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).default("OPEN"), message: z.string().min(1).max(10000), observedAt: z.coerce.date().optional() })).mutation(async ({ input }) => createAutomationAlert(input)),
+      createIncident: adminProcedure.input(z.object({ incidentKey: z.string().trim().min(1).max(120), title: z.string().trim().min(1).max(200), severity: z.enum(["INFO","WARN","CRITICAL"]), status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).default("OPEN"), rootCause: z.string().max(10000).optional(), alertIds: z.array(z.number()).max(100) })).mutation(async ({ input }) => createAutomationIncident({ ...input, alertIds: JSON.stringify(input.alertIds) })),
     }),
     // Read-only operational summary. Missing DB/provider data is reported as unavailable;
     // no synthetic servers, jobs, success rates, or alerts are returned.
