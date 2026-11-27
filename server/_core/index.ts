@@ -41,7 +41,7 @@ async function startServer() {
   // it only forwards OpenAI-compatible chat requests to the configured
   // OpenJarvis instance.
   app.get("/api/openjarvis/health", async (_req, res) => {
-    const baseUrl = (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+    const baseUrl = (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
     try {
       const response = await fetch(baseUrl + "/health", { signal: AbortSignal.timeout(2500) });
       res.status(response.ok ? 200 : 503).json({ configured: Boolean(process.env.OPENJARVIS_URL), available: response.ok, upstream: baseUrl });
@@ -51,7 +51,7 @@ async function startServer() {
   });
 
   app.post("/api/openjarvis/chat", async (req, res) => {
-    const baseUrl = (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\\/$/, "");
+    const baseUrl = (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
     const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
     if (!messages.length) return res.status(400).json({ error: "messages is required" });
 
