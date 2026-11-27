@@ -510,7 +510,7 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
       sourceId: `kinetic:${item.assetKey}`,
       targetId: `semantic:${item.conceptIri}`,
     })),
-    ...selectedPolicies.flatMap((policy) => selectedAssets.filter((asset) => policy.enabled && (policy.assetType === "ANY" || policy.assetType === asset.assetType) && (policy.environment === "ANY" || policy.environment === asset.environment)).map((asset) => ({ subject: asset.displayName, predicate: "matchesPolicyScope", object: policy.displayName, layer: "DYNAMIC" as const, sourceId: `kinetic:${asset.assetKey}`, targetId: `dynamic:policy:${policy.policyKey}` })),
+    ...selectedPolicies.flatMap((policy) => selectedAssets.filter((asset) => policy.enabled && (policy.assetType === "ANY" || policy.assetType === asset.assetType) && (policy.environment === "ANY" || policy.environment === asset.environment)).map((asset) => ({ subject: asset.displayName, predicate: "matchesPolicyScope", object: policy.displayName, layer: "DYNAMIC" as const, sourceId: `kinetic:${asset.assetKey}`, targetId: `dynamic:policy:${policy.policyKey}` }))),
     ...selectedJobs.map((item) => ({
       subject: item.assetKey,
       predicate: "hasRequestedAction",
