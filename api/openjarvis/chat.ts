@@ -82,9 +82,17 @@ export default async function handler(req: any, res: any) {
                 ...metrics.slice(0, 10).map(m => ({ type: "metric", assetKey: m.assetKey, name: m.metricName, value: m.metricValue, unit: m.unit, observedAt: m.observedAt })),
                 ...logs.slice(0, 10).map(l => ({ type: "log", assetKey: l.assetKey, level: l.level, message: l.message, observedAt: l.observedAt }))
               ].filter(Boolean);
+              const asset = assetKey ? (await listAutomationAssets()).find(a => a.assetKey === assetKey) : null;
+              const criticality = asset?.environment === "PROD" ? 35 : asset?.environment === "STAGING" ? 20 : 10;
+              const severityScore = incident.severity === "CRITICAL" ? 35 : incident.severity === "WARN" ? 20 : 10;
+              const evidenceScore = Math.min(15, relatedAlerts.length * 3 + Math.min(6, logs.length) + Math.min(4, metrics.length));
+              const dependencyScore = ontology && ontology.triples.length >= 5 ? 10 : ontology && ontology.triples.length > 0 ? 5 : 0;
+              const policyScore = policy?.decision === "DENY" ? 5 : policy?.decision === "ALLOW" ? 0 : 3;
+              const riskScore = Math.min(100, criticality + severityScore + evidenceScore + dependencyScore + policyScore);
+              const riskLevel = riskScore >= 80 ? "CRITICAL" : riskScore >= 60 ? "HIGH" : riskScore >= 30 ? "MEDIUM" : "LOW";
               const steps = [
                 { step: 1, action: "collect_evidence", risk: "LOW", requiresApproval: false, description: "관련 metric/log/alert와 ontology dependency를 재확인합니다." },
-                { step: 2, action: "validate_scope", risk: "LOW", requiresApproval: false, description: asset 및 영향 범위를 확인합니다." },
+                { step: 2, action: "validate_scope", risk: "LOW", requiresApproval: false, description: "asset 및 영향 범위를 확인합니다." },
                 { step: 3, action: "prepare_remediation", risk: "MEDIUM", requiresApproval: true, description: "정책에 등록된 playbook이 있는 경우에만 Dry Run 가능한 복구 계획을 준비합니다." }
               ];
               toolResult = {
@@ -94,6 +102,7 @@ export default async function handler(req: any, res: any) {
                 evidence,
                 ontologyContext: ontology ? { matchedAssets: ontology.selectedAssets ?? [], matchedConcepts: ontology.selectedConcepts ?? [], triples: ontology.triples } : null,
                 policy,
+                risk: { score: riskScore, level: riskLevel, factors: { assetCriticality: criticality, incidentSeverity: severityScore, evidence: evidenceScore, dependency: dependencyScore, policy: policyScore } },
                 actionPlan: steps,
                 execution: { executed: false, approvalRequired: true, nextStep: "DRY_RUN_AND_HUMAN_APPROVAL" }
               };
