@@ -93,12 +93,12 @@ export default function OntologyScene3D({nodes,triples,selectedId,onSelect}:Prop
       );
       positions.set(node.id,position);
       const color=colors[node.layer];
-      const geometry=new THREE.SphereGeometry(node.id===selectedId?.43:.32,24,18);
-      const material=new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:node.id===selectedId?.48:.14,metalness:.3,roughness:.28});
+      const geometry=new THREE.SphereGeometry(node.id===selectedId ? 0.43 : 0.32,24,18);
+      const material=new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:node.id===selectedId ? 0.48 : 0.14,metalness:.3,roughness:.28});
       const mesh=new THREE.Mesh(geometry,material);
       mesh.position.copy(position); mesh.userData.nodeId=node.id;
       graph.add(mesh); nodeMeshes.push(mesh);
-      const halo=new THREE.Mesh(new THREE.SphereGeometry(node.id===selectedId?.56:.4,20,16),new THREE.MeshBasicMaterial({color,transparent:true,opacity:node.id===selectedId?.17:.07,wireframe:true}));
+      const halo=new THREE.Mesh(new THREE.SphereGeometry(node.id===selectedId ? 0.56 : 0.4,20,16),new THREE.MeshBasicMaterial({color,transparent:true,opacity:node.id===selectedId?.17:.07,wireframe:true}));
       halo.position.copy(position); graph.add(halo);
       const label=labelSprite(node.label,color,.72);
       if(label){label.position.set(position.x,position.y-.62,position.z);graph.add(label);}
