@@ -551,9 +551,9 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     }
   }
   const inferredTriples = inferredRelations.map((item) => ({
-    subject: labelByIri.get(item.subjectIri) ?? item.subjectIri,
+    subject: snapshot.concepts.find((concept) => concept.iri === item.subjectIri)?.label ?? item.subjectIri,
     predicate: item.predicate,
-    object: labelByIri.get(item.objectIri) ?? item.objectIri,
+    object: snapshot.concepts.find((concept) => concept.iri === item.objectIri)?.label ?? item.objectIri,
     layer: "SEMANTIC" as const,
     sourceId: item.subjectIri,
     targetId: item.objectIri,
