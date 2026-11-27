@@ -181,6 +181,13 @@ export async function createOntologyConcept(data: InsertOntologyConcept) {
 export async function createOntologyRelation(data: InsertOntologyRelation) {
   const db = await getDb();
   if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const [subject, object] = await Promise.all([
+    db.select({ iri: ontologyConcepts.iri }).from(ontologyConcepts).where(eq(ontologyConcepts.iri, data.subjectIri)).limit(1),
+    db.select({ iri: ontologyConcepts.iri }).from(ontologyConcepts).where(eq(ontologyConcepts.iri, data.objectIri)).limit(1),
+  ]);
+  if (!subject.length || !object.length) {
+    throw new Error("Both subject and object concepts must exist before creating a relation");
+  }
   const result = await db.insert(ontologyRelations).values(data);
   return { id: Number((result as any)[0]?.insertId) };
 }
