@@ -46,6 +46,7 @@ export default function VoiceOperator() {
   const stopRequestedRef = useRef(false);
   const messagesRef = useRef<Message[]>([]);
   const dryRun = trpc.automation.dryRun.useMutation();
+  const requestJob = trpc.automation.jobs.request.useMutation();
 
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
@@ -100,6 +101,27 @@ export default function VoiceOperator() {
     return String(data?.choices?.[0]?.message?.content ?? data?.content ?? "");
   };
 
+  const requestApproval = async (action: ActionPlan, sourceText: string) => {
+    if (!action.target || !action.playbook) return;
+    try {
+      const result = await requestJob.mutateAsync({
+        title: action.title || sourceText,
+        assetKey: action.target,
+        playbookId: action.playbook,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      const message = result.status === "AWAITING_APPROVAL"
+        ? `승인 요청을 생성했습니다. 작업 ID는 ${result.jobId}입니다. 승인 전에는 실행되지 않습니다.`
+        : `작업 요청 결과: ${result.status} (${result.jobId})`;
+      setMessages(prev => [...prev, { role: "assistant", content: message, createdAt: Date.now() }]);
+      speak(message);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "승인 요청을 생성하지 못했습니다.";
+      setMessages(prev => [...prev, { role: "assistant", content: message, createdAt: Date.now() }]);
+      speak("승인 요청을 생성하지 못했습니다.");
+    }
+  };
+
   const handleUserText = async (text: string) => {
     const normalized = text.trim();
     if (!normalized) return;
@@ -129,6 +151,7 @@ export default function VoiceOperator() {
           const policy = preview.policy;
           const policyText = `미리보기 결과입니다. 대상 ${action.target}, 플레이북 ${action.playbook}. 정책은 ${policy.decision === "ALLOW" ? "허용" : "거부"}이며, 현재 시스템에서는 실제 실행을 시작하지 않습니다. 승인 후 격리된 실행기가 연결되는 구조입니다.`;
           setMessages(prev => [...prev, { role: "assistant", content: policyText, createdAt: Date.now() }]);
+          if (policy.decision === "ALLOW") setMessages(prev => [...prev, { role: "assistant", content: "정책상 승인 요청을 만들 수 있습니다. 다음 단계에서 승인 요청을 생성합니다.", createdAt: Date.now() }]);
           speak(policyText);
         } catch (e) {
           const msg = e instanceof Error ? e.message : "정책 평가에 실패했습니다.";
