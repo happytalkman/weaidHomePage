@@ -43,6 +43,13 @@
       "when": 1795780300000,
       "tag": "0005_weaid_asset_ontology_links",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1795780400000,
+      "tag": "0006_weaid_observability",
+      "breakpoints": true
     }
   ]
 }
