@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+// @ts-ignore three.js is consumed as a runtime-only dependency; graph data is typed locally.
 import * as THREE from "three";
 
 type Layer = "SEMANTIC" | "KINETIC" | "DYNAMIC";
