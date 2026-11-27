@@ -4,7 +4,7 @@
 
 The current branch provides a dashboard UI, authenticated inventory/ontology/policy/job APIs, admin-only registry/policy writes, durable job requests, immutable approval decisions, and append-only job events. Inventory, ontology, policy, and job records are persisted through Drizzle/MySQL after the included migrations are applied. It does **not** connect to customer hosts, execute Ansible, collect telemetry, or provide production-grade MFA/SSO approval controls.
 
-The dashboard values and queue rows are demo fixtures and are labelled as such in the UI and API response.
+Dashboard metrics and the sample Automation Queue remain demo fixtures and are labelled as such. The separate Persistent Job Queue is backed by the job, approval, and event tables.
 
 ## Request lifecycle target
 
