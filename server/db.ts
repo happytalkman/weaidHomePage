@@ -455,11 +455,13 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
   const matchedAssetLinks = snapshot.assetLinks.filter((link) =>
     assetKeys.has(link.assetKey) || selectedIris.has(link.conceptIri)
   );
+  const wantsPolicy = terms.some((term) => ["정책", "policy", "승인", "규칙", "플레이북"].includes(term));
+  const wantsJobs = terms.some((term) => ["작업", "실행", "승인", "변경", "배포"].includes(term));
   const selectedPolicies = policies.filter((policy) =>
-    includesTerm(policy.displayName) || includesTerm(policy.policyKey) || includesTerm(policy.playbookId) || includesTerm(policy.decision)
+    includesTerm(policy.displayName) || includesTerm(policy.policyKey) || includesTerm(policy.playbookId) || includesTerm(policy.decision) || (wantsPolicy && selectedAssets.some((asset) => policy.enabled && (policy.assetType === "ANY" || policy.assetType === asset.assetType) && (policy.environment === "ANY" || policy.environment === asset.environment)))
   ).slice(0, 30);
   const selectedJobs = jobs.filter((job) =>
-    includesTerm(job.title) || includesTerm(job.assetKey) || includesTerm(job.playbookId) || includesTerm(job.status)
+    includesTerm(job.title) || includesTerm(job.assetKey) || includesTerm(job.playbookId) || includesTerm(job.status) || (wantsJobs && assetKeys.has(job.assetKey))
   ).slice(0, 30);
 
   const nodes = [
