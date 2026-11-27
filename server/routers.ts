@@ -3,7 +3,7 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
-import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation } from "./db";
+import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy } from "./db";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -109,6 +109,49 @@ export const appRouter = router({
         }),
     }),
 
+    policy: router({
+      list: protectedProcedure.query(async () => {
+        try {
+          return await listAutomationPolicies();
+        } catch (error) {
+          console.error("[Policy] Policy list failed:", error);
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Policy database is unavailable. Configure DATABASE_URL and apply migrations." });
+        }
+      }),
+      create: adminProcedure
+        .input(z.object({
+          policyKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,99}$/),
+          displayName: z.string().trim().min(1).max(160),
+          assetType: z.enum(["ANY", "SERVER", "VM", "NETWORK", "APPLICATION"]).default("ANY"),
+          environment: z.enum(["ANY", "DEV", "STAGING", "PROD"]).default("ANY"),
+          playbookId: z.string().trim().regex(/^(\\*|[a-zA-Z0-9][a-zA-Z0-9._-]{0,118})$/),
+          decision: z.enum(["ALLOW", "DENY"]),
+          priority: z.number().int().min(0).max(100000).default(100),
+          enabled: z.boolean().default(true),
+          description: z.string().max(4000).optional(),
+        }))
+        .mutation(async ({ input }) => {
+          try {
+            return await createAutomationPolicy(input);
+          } catch (error) {
+            console.error("[Policy] Policy creation failed:", error);
+            throw new TRPCError({ code: "CONFLICT", message: "Policy could not be created. Check duplicate keys and database availability." });
+          }
+        }),
+      evaluate: protectedProcedure
+        .input(z.object({
+          assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/),
+          playbookId: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,118}$/),
+        }))
+        .query(async ({ input }) => {
+          try {
+            return await evaluateAutomationPolicy(input.assetKey, input.playbookId);
+          } catch (error) {
+            console.error("[Policy] Evaluation failed:", error);
+            throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Policy evaluation unavailable. Configure DATABASE_URL and apply migrations." });
+          }
+        }),
+    }),
     // This endpoint intentionally returns clearly labelled sample data until a real
     // inventory/metrics provider and persistent job store are configured.
     dashboard: publicProcedure.query(() => ({
@@ -126,23 +169,33 @@ export const appRouter = router({
         target: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/, "Target must be an inventory alias, not a hostname or path").max(200),
         playbook: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/, "Playbook must be a repository identifier, not a path").max(120).default("site.yml"),
       }))
-      .mutation(({ input, ctx }) => ({
-        id: `PREVIEW-${Date.now()}`,
-        state: "PREVIEW_ONLY" as const,
-        requestedBy: ctx.user.id,
-        title: input.title,
-        target: input.target,
-        playbook: input.playbook,
-        executionStarted: false,
-        result: "NOT_EXECUTED" as const,
-        steps: [
-          "Validate request schema",
-          "Resolve inventory (not connected)",
-          "Evaluate policy (not connected)",
-          "Render Ansible command preview (not executed)",
-          "Require administrator approval and executor configuration",
-        ],
-      })),
+      .mutation(async ({ input, ctx }) => {
+        let policy;
+        try {
+          policy = await evaluateAutomationPolicy(input.target, input.playbook);
+        } catch (error) {
+          console.error("[Automation] Dry-run policy evaluation failed:", error);
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Dry Run requires the Inventory and Policy database to be configured and migrated." });
+        }
+        return {
+          id: `PREVIEW-${Date.now()}`,
+          state: "PREVIEW_ONLY" as const,
+          requestedBy: ctx.user.id,
+          title: input.title,
+          target: input.target,
+          playbook: input.playbook,
+          policy,
+          executionStarted: false,
+          result: "NOT_EXECUTED" as const,
+          steps: [
+            "Validate request schema",
+            "Resolve asset from persisted inventory",
+            `Evaluate policy: ${policy.decision} (${policy.reason})`,
+            "Render non-executable plan metadata only",
+            "Require separate approval and isolated executor configuration",
+          ],
+        };
+      }),
     // Approval is an authorization gate placeholder; it deliberately does not launch jobs.
     approve: adminProcedure
       .input(z.object({ jobId: z.string().trim().min(1).max(100) }))
