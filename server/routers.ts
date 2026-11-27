@@ -5,6 +5,8 @@ import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_
 import { notifyOwner } from "./_core/notification";
 import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus } from "./db";
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
+import { listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation } from "./db";
 
 
 // Demo-only records. Replace with persisted inventory/job tables before production use.
@@ -39,6 +41,76 @@ export const appRouter = router({
 
 
   automation: router({
+    inventory: router({
+      // Inventory is persisted and authenticated; it is not an execution allowlist.
+      list: protectedProcedure.query(async () => {
+        try {
+          return await listAutomationAssets();
+        } catch (error) {
+          console.error("[Automation] Inventory query failed:", error);
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Inventory database is unavailable. Configure DATABASE_URL and apply migrations." });
+        }
+      }),
+      register: adminProcedure
+        .input(z.object({
+          assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/),
+          displayName: z.string().trim().min(1).max(160),
+          assetType: z.enum(["SERVER", "VM", "NETWORK", "APPLICATION"]),
+          environment: z.enum(["DEV", "STAGING", "PROD"]),
+          networkZone: z.string().trim().min(1).max(80),
+          owner: z.string().trim().min(1).max(120),
+          hostname: z.string().trim().max(255).regex(/^(?=.{1,255}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/).optional(),
+          metadata: z.string().max(4000).optional(),
+        }))
+        .mutation(async ({ input }) => {
+          try {
+            return await createAutomationAsset({ ...input, status: "DISCOVERED" });
+          } catch (error) {
+            console.error("[Automation] Asset registration failed:", error);
+            throw new TRPCError({ code: "CONFLICT", message: "Asset could not be registered. Check duplicate asset keys and database availability." });
+          }
+        }),
+    }),
+    ontology: router({
+      snapshot: protectedProcedure.query(async () => {
+        try {
+          return await listOntologySnapshot();
+        } catch (error) {
+          console.error("[Ontology] Snapshot query failed:", error);
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ontology database is unavailable. Configure DATABASE_URL and apply migrations." });
+        }
+      }),
+      createConcept: adminProcedure
+        .input(z.object({
+          iri: z.string().url().max(255),
+          label: z.string().trim().min(1).max(160),
+          conceptType: z.enum(["SERVICE", "APPLICATION", "HOST", "NETWORK_ZONE", "POLICY", "PLAYBOOK"]),
+          description: z.string().max(4000).optional(),
+        }))
+        .mutation(async ({ input }) => {
+          try {
+            return await createOntologyConcept(input);
+          } catch (error) {
+            console.error("[Ontology] Concept creation failed:", error);
+            throw new TRPCError({ code: "CONFLICT", message: "Concept could not be created. The IRI may already exist or the database may be unavailable." });
+          }
+        }),
+      createRelation: adminProcedure
+        .input(z.object({
+          subjectIri: z.string().url().max(255),
+          predicate: z.string().trim().regex(/^[a-z][a-zA-Z0-9]{0,119}$/),
+          objectIri: z.string().url().max(255),
+        }))
+        .mutation(async ({ input }) => {
+          try {
+            return await createOntologyRelation(input);
+          } catch (error) {
+            console.error("[Ontology] Relation creation failed:", error);
+            throw new TRPCError({ code: "BAD_REQUEST", message: "Relation could not be created. Confirm both concept IRIs exist and the database is available." });
+          }
+        }),
+    }),
+
     // This endpoint intentionally returns clearly labelled sample data until a real
     // inventory/metrics provider and persistent job store are configured.
     dashboard: publicProcedure.query(() => ({
