@@ -2,7 +2,7 @@
 
 ## Current implementation boundary
 
-The current branch provides a dashboard UI, authenticated inventory/ontology/policy read APIs, admin-only inventory/ontology/policy write APIs, and a protected, non-executing preview API. Inventory assets, ontology concepts/relations, and policy rules are persisted through Drizzle/MySQL after the included migrations are applied. It does **not** connect to customer hosts, execute Ansible, persist job history, collect telemetry, or provide a production approval workflow.
+The current branch provides a dashboard UI, authenticated inventory/ontology/policy/job APIs, admin-only registry/policy writes, durable job requests, immutable approval decisions, and append-only job events. Inventory, ontology, policy, and job records are persisted through Drizzle/MySQL after the included migrations are applied. It does **not** connect to customer hosts, execute Ansible, collect telemetry, or provide production-grade MFA/SSO approval controls.
 
 The dashboard values and queue rows are demo fixtures and are labelled as such in the UI and API response.
 
@@ -26,13 +26,13 @@ The dashboard values and queue rows are demo fixtures and are labelled as such i
 - `automation.inventory.list` and `automation.ontology.snapshot`: authenticated reads.
 - `automation.inventory.register`, `automation.inventory.setStatus`, `automation.ontology.createConcept`, and `automation.ontology.createRelation`: administrator-only writes.
 - `automation.policy.list` and `automation.policy.evaluate`: authenticated policy reads/evaluation.
-- `automation.policy.create`: administrator-only policy authoring.
+- `automation.policy.create`: administrator-only policy authoring.\n- `automation_jobs`: durable request record with idempotency key, immutable plan JSON/hash, policy result, requester, and 24-hour approval expiry.\n- `automation_job_approvals`: one approval/rejection decision per job; requester cannot approve their own request.\n- `automation_job_events`: append-only request/approval/expiry event history.\n- `automation.jobs.request`, `list`, `get`, and `decide`: persisted job lifecycle APIs; non-admin users only see their own requests.\n- The UI shows the persisted job queue and allows a different administrator to approve/reject eligible requests.
 - The UI displays persisted inventory, ontology, and policy records and reports unavailable database/migrations instead of substituting demo records.
 - Migration: `drizzle/0002_weaid_inventory_ontology.sql`; journal entry registered in `drizzle/meta/_journal.json`.
 
-Important: registering an asset does not authorize it for automation. New assets start as `DISCOVERED`; only an administrator can change lifecycle status. The evaluator denies non-`ACTIVE` assets and denies by default when no policy matches. Policy priority is ascending (lower number first); DENY wins ties. An ALLOW result is a policy decision for preview only and never authorizes execution. Inventory data is not an execution allowlist, and no host connection is attempted. Database credentials and migration execution must be configured in the deployment environment.
+Important: registering an asset does not authorize it for automation. New assets start as `DISCOVERED`; only an administrator can change lifecycle status. The evaluator denies non-`ACTIVE` assets and denies by default when no policy matches. Policy priority is ascending (lower number first); DENY wins ties. An ALLOW result can create an approval request but never authorizes execution. Approval is requester/approver separated, expires after 24 hours, and records the immutable plan hash; it still lacks MFA/SSO and enterprise approval delegation. An APPROVED job is not executed. Inventory data is not an execution allowlist, and no host connection is attempted. Database credentials and migration execution must be configured in the deployment environment.
 
-Policy migration: `drizzle/0003_weaid_policy_engine.sql`.
+Policy migration: `drizzle/0003_weaid_policy_engine.sql`.\nJob/approval migration: `drizzle/0004_weaid_job_approval.sql`.
 
 ## Required production components
 
@@ -73,7 +73,7 @@ Every transition must be server-side validated and audited. The browser must nev
 ## Deployment prerequisites
 
 Before production rollout, configure and verify:
-- Apply migrations `0002_weaid_inventory_ontology.sql` and `0003_weaid_policy_engine.sql`, and configure `DATABASE_URL`; add further migrations for change requests, jobs, approvals, execution events, and audit records.
+- Apply migrations `0002_weaid_inventory_ontology.sql`, `0003_weaid_policy_engine.sql`, and `0004_weaid_job_approval.sql`, and configure `DATABASE_URL`; add further migrations for execution records and tamper-evident audit storage.
 - SSO/OIDC roles for requester, operator, approver, and auditor.
 - Secrets manager integration and executor service identity.
 - Ansible Runner worker image, pinned Ansible collections, signed playbook source, and approved inventories.
