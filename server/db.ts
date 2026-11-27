@@ -1,6 +1,6 @@
 import { eq, desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, enrollments, InsertEnrollment, Enrollment } from "../drizzle/schema";
+import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -143,4 +143,44 @@ export async function updateEnrollmentStatus(
   }
 
   await db.update(enrollments).set({ status }).where(eq(enrollments.id, id));
+}
+
+
+// ─── WeAid Inventory & Ontology ─────────────────────────────────
+
+export async function listAutomationAssets() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  return db.select().from(automationAssets).orderBy(desc(automationAssets.updatedAt)).limit(500);
+}
+
+export async function createAutomationAsset(data: InsertAutomationAsset) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const result = await db.insert(automationAssets).values(data);
+  return { id: Number((result as any)[0]?.insertId) };
+}
+
+export async function listOntologySnapshot() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const [concepts, relations] = await Promise.all([
+    db.select().from(ontologyConcepts).orderBy(ontologyConcepts.iri).limit(1000),
+    db.select().from(ontologyRelations).orderBy(ontologyRelations.id).limit(5000),
+  ]);
+  return { concepts, relations };
+}
+
+export async function createOntologyConcept(data: InsertOntologyConcept) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const result = await db.insert(ontologyConcepts).values(data);
+  return { id: Number((result as any)[0]?.insertId) };
+}
+
+export async function createOntologyRelation(data: InsertOntologyRelation) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const result = await db.insert(ontologyRelations).values(data);
+  return { id: Number((result as any)[0]?.insertId) };
 }
