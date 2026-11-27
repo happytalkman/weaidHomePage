@@ -1,5 +1,5 @@
 import { createContext } from "../../server/_core/context";
-import { evaluateAutomationPolicy, listAutomationAssets, resolveOntologyQuestion, listAutomationMetrics, listAutomationLogs, listAutomationAlerts, listAutomationIncidents, listAutomationJobs, getAutomationJobDetail } from "../../server/db";
+import { evaluateAutomationPolicy, listAutomationAssets, resolveOntologyQuestion, listAutomationMetrics, listAutomationLogs, listAutomationAlerts, listAutomationIncidents, getAutomationJobDetail } from "../../server/db";
 
 const base = () => (process.env.OPENJARVIS_URL || "").replace(/\/+$/, "");
 const authHeaders = (): Record<string, string> => process.env.OPENJARVIS_API_KEY ? { "content-type": "application/json", authorization: `Bearer ${process.env.OPENJARVIS_API_KEY}` } : { "content-type": "application/json" };
@@ -56,7 +56,7 @@ export default async function handler(req: any, res: any) {
           else if (call.function?.name === "weaid_check_policy") toolResult = await evaluateAutomationPolicy(String(args.assetKey || ""), String(args.playbookId || ""));
           else if (call.function?.name === "weaid_get_dependencies") {
             const context = await resolveOntologyQuestion(`자산 ${String(args.assetKey || "")}의 의존 관계와 연결 관계`, ctx.user.id, ctx.user.role === "admin");
-            toolResult = { matchedAssets: context.matchedAssets, matchedConcepts: context.matchedConcepts, triples: context.triples };
+            toolResult = { matchedAssets: context.selectedAssets ?? [], matchedConcepts: context.selectedConcepts ?? [], triples: context.triples };
           } else if (call.function?.name === "weaid_get_metrics") toolResult = await listAutomationMetrics(args.assetKey ? String(args.assetKey) : undefined, args.metricName ? String(args.metricName) : undefined);
           else if (call.function?.name === "weaid_search_logs") toolResult = await listAutomationLogs(args.assetKey ? String(args.assetKey) : undefined, args.level ? String(args.level) as any : undefined);
           else if (call.function?.name === "weaid_get_alerts") toolResult = await listAutomationAlerts(args.status ? String(args.status) as any : undefined);
@@ -79,7 +79,7 @@ export default async function handler(req: any, res: any) {
               const evidence = [
                 incident.rootCause ? { type: "incident_root_cause", value: incident.rootCause } : null,
                 ...relatedAlerts.slice(0, 10).map(a => ({ type: "alert", key: a.alertKey, severity: a.severity, message: a.message, assetKey: a.assetKey })),
-                ...metrics.slice(0, 10).map(m => ({ type: "metric", assetKey: m.assetKey, name: m.metricName, value: m.value, observedAt: m.observedAt })),
+                ...metrics.slice(0, 10).map(m => ({ type: "metric", assetKey: m.assetKey, name: m.metricName, value: m.metricValue, unit: m.unit, observedAt: m.observedAt })),
                 ...logs.slice(0, 10).map(l => ({ type: "log", assetKey: l.assetKey, level: l.level, message: l.message, observedAt: l.observedAt }))
               ].filter(Boolean);
               const steps = [
@@ -92,7 +92,7 @@ export default async function handler(req: any, res: any) {
                 incident,
                 assetKey: assetKey || null,
                 evidence,
-                ontologyContext: ontology ? { matchedAssets: ontology.matchedAssets, matchedConcepts: ontology.matchedConcepts, triples: ontology.triples } : null,
+                ontologyContext: ontology ? { matchedAssets: ontology.selectedAssets ?? [], matchedConcepts: ontology.selectedConcepts ?? [], triples: ontology.triples } : null,
                 policy,
                 actionPlan: steps,
                 execution: { executed: false, approvalRequired: true, nextStep: "DRY_RUN_AND_HUMAN_APPROVAL" }
