@@ -29,6 +29,13 @@
       "when": 1795780100000,
       "tag": "0003_weaid_policy_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1795780200000,
+      "tag": "0004_weaid_job_approval",
+      "breakpoints": true
     }
   ]
 }
