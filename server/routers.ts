@@ -124,7 +124,7 @@ export const appRouter = router({
           displayName: z.string().trim().min(1).max(160),
           assetType: z.enum(["ANY", "SERVER", "VM", "NETWORK", "APPLICATION"]).default("ANY"),
           environment: z.enum(["ANY", "DEV", "STAGING", "PROD"]).default("ANY"),
-          playbookId: z.string().trim().regex(/^(\\*|[a-zA-Z0-9][a-zA-Z0-9._-]{0,118})$/),
+          playbookId: z.string().trim().regex(/^(\*|[a-zA-Z0-9][a-zA-Z0-9._-]{0,118})$/),
           decision: z.enum(["ALLOW", "DENY"]),
           priority: z.number().int().min(0).max(100000).default(100),
           enabled: z.boolean().default(true),
