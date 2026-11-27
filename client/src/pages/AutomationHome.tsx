@@ -25,9 +25,9 @@ function Topology({onNavigate}:{onNavigate:(key:string)=>void}){
 }
 
 export default function AutomationHome(){
- const [active,setActive]=useState("overview"); const [notice,setNotice]=useState<string|null>(null); const [automationOpen,setAutomationOpen]=useState(false); const [automationDraft,setAutomationDraft]=useState({title:"",assetKey:"",playbookId:""});
+ const [active,setActive]=useState("overview"); const [selectedNode,setSelectedNode]=useState<string|null>(null); const [notice,setNotice]=useState<string|null>(null); const [automationOpen,setAutomationOpen]=useState(false); const [automationDraft,setAutomationDraft]=useState({title:"",assetKey:"",playbookId:""});
  const sectionMap:Record<string,string>={overview:"automation-overview",ops:"automation-ops",performance:"automation-performance",inventory:"automation-inventory",change:"automation-change",security:"automation-security",backup:"automation-backup"};
- const navigateSection=(key:string)=>{setActive(key);const id=sectionMap[key];if(id) document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"});};
+ const navigateSection=(key:string)=>{setActive(key);setSelectedNode(key==="overview"?null:key);const id=sectionMap[key];if(id) document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"});};
  const dashboard=trpc.automation.dashboard.useQuery();
  const currentUser=trpc.auth.me.useQuery();
  const inventory=trpc.automation.inventory.list.useQuery(undefined,{enabled:Boolean(currentUser.data)});
