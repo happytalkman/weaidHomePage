@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Mic, MicOff, Volume2, Square, ShieldCheck, Server, Network, Workflow, Activity } from "lucide-react";
+import { Mic, MicOff, Volume2, Square, ShieldCheck, Server, Workflow, Activity, Send, HeartPulse, Trash2, Play, MessageCircle, StopCircle } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 
 type VoiceState = "IDLE" | "LISTENING" | "THINKING" | "SPEAKING" | "ERROR";
@@ -41,7 +41,10 @@ export default function VoiceOperator() {
   const [transcript, setTranscript] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [error, setError] = useState("");
-  const [jarvisUrl, setJarvisUrl] = useState("configured via server");
+  const [jarvisUrl, setJarvisUrl] = useState("확인 중");
+  const [inputText, setInputText] = useState("");
+  const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
+  const [lastAction, setLastAction] = useState<ActionPlan | null>(null);
   const recognitionRef = useRef<any>(null);
   const stopRequestedRef = useRef(false);
   const messagesRef = useRef<Message[]>([]);
@@ -51,6 +54,11 @@ export default function VoiceOperator() {
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
   const speechSupported = useMemo(() => Boolean(window.SpeechRecognition || window.webkitSpeechRecognition), []);
+
+  const stopSpeaking = () => {
+    window.speechSynthesis?.cancel();
+    if (state === "SPEAKING") setState("IDLE");
+  };
 
   const speak = (text: string) => {
     if (!("speechSynthesis" in window)) return;
@@ -79,6 +87,21 @@ export default function VoiceOperator() {
 
   const cleanAssistantText = (text: string) =>
     text.replace(/<WEAID_ACTION>[\s\S]*?<\/WEAID_ACTION>/g, "").trim();
+
+  const checkHealth = async () => {
+    setHealth("checking");
+    try {
+      const response = await fetch("/api/openjarvis/health", { cache: "no-store" });
+      const data = await response.json();
+      setJarvisUrl(data?.upstream || "OpenJarvis");
+      setHealth(data?.available ? "online" : "offline");
+      return Boolean(data?.available);
+    } catch {
+      setHealth("offline");
+      setJarvisUrl("API 연결 실패");
+      return false;
+    }
+  };
 
   const callOpenJarvis = async (userText: string) => {
     const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, content: m.content }));
@@ -123,6 +146,7 @@ export default function VoiceOperator() {
   };
 
   const handleUserText = async (text: string) => {
+
     const normalized = text.trim();
     if (!normalized) return;
     setTranscript(normalized);
@@ -132,6 +156,7 @@ export default function VoiceOperator() {
     try {
       const raw = await callOpenJarvis(normalized);
       const action = parseAction(raw);
+      setLastAction(action);
       const answer = cleanAssistantText(raw) || "요청을 분석했습니다.";
       setMessages(prev => [...prev, { role: "assistant", content: answer, createdAt: Date.now() }]);
 
@@ -169,6 +194,32 @@ export default function VoiceOperator() {
       speak("운영 엔진에 연결할 수 없습니다.");
     }
   };
+
+  const sendText = () => {
+    const value = inputText.trim();
+    if (!value) return;
+    setInputText("");
+    void handleUserText(value);
+  };
+
+  const runQuickCommand = (command: string) => {
+    stopSpeaking();
+    setInputText("");
+    void handleUserText(command);
+  };
+
+  const clearConversation = () => {
+    stopSpeaking();
+    setMessages([]);
+    setTranscript("");
+    setLastAction(null);
+    setError("");
+    setState("IDLE");
+  };
+
+  useEffect(() => {
+    void checkHealth();
+  }, []);
 
   const startListening = () => {
     if (!speechSupported) {
@@ -257,12 +308,51 @@ export default function VoiceOperator() {
               </div>
               <div className="text-sm text-white/80">{state === "LISTENING" ? "듣고 있습니다…" : state === "THINKING" ? "온톨로지와 운영 정책을 해석하고 있습니다…" : state === "SPEAKING" ? "응답을 말하고 있습니다…" : "말씀하시면 됩니다."}</div>
               <div className="mt-3 min-h-6 max-w-xl text-xs text-cyan-100/70">{transcript}</div>
-              <button onClick={toggleVoice} className="mt-6 rounded-full border border-cyan-300/30 bg-cyan-300/10 px-6 py-3 text-xs font-bold text-cyan-100 transition hover:bg-cyan-300/20">
+              <div className="mt-5 flex w-full max-w-xl gap-2">
+                <input
+                  value={inputText}
+                  onChange={e => setInputText(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter") sendText(); }}
+                  placeholder="말로 하거나 여기에 입력하세요…"
+                  className="min-w-0 flex-1 rounded-full border border-white/10 bg-white/[.04] px-4 py-3 text-xs text-white outline-none placeholder:text-white/25 focus:border-cyan-300/40"
+                />
+                <button onClick={sendText} disabled={!inputText.trim() || state === "THINKING"} className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-4 text-cyan-100 disabled:opacity-30">
+                  <Send className="size-4" />
+                </button>
+              </div>
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <button onClick={toggleVoice} className="rounded-full border border-cyan-300/30 bg-cyan-300/10 px-4 py-2 text-[10px] font-bold text-cyan-100 transition hover:bg-cyan-300/20">
                 {state === "LISTENING" || state === "SPEAKING" || state === "THINKING" ? <><Square className="mr-2 inline size-3"/> 대화 중지</> : <><Mic className="mr-2 inline size-3"/> 음성 대화 시작</>}
               </button>
             </div>
             {error && <div className="mt-3 rounded-lg border border-rose-300/15 bg-rose-300/[.04] p-3 text-[10px] text-rose-100">{error}</div>}
-            <div className="mt-3 text-[9px] text-white/25">브라우저 STT/TTS는 즉시 동작하며, 실제 로컬 AI 추론은 서버에 연결된 OpenJarvis가 담당합니다. 음성 대화는 기본적으로 한 턴씩 듣고 응답 후 다시 듣는 방식입니다.</div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {[
+                ["서버 상태 확인", "웹 프로덕션 1번 서버 상태를 확인해 줘."],
+                ["자산 조회", "현재 WeAid에 등록된 운영 자산을 보여 줘."],
+                ["정책 미리보기", "웹 프로덕션 1번 서버의 상태 점검 정책을 미리 평가해 줘."],
+                ["장애 대응 계획", "웹 프로덕션 1번 서버에 이상이 있다고 가정하고 재시작 계획을 만들어 줘."],
+              ].map(([label, command]) => (
+                <button key={label} onClick={() => runQuickCommand(command)} className="rounded-xl border border-white/[.07] bg-white/[.025] p-3 text-left transition hover:border-cyan-300/25 hover:bg-cyan-300/[.04]">
+                  <div className="text-[10px] font-bold text-cyan-100"><Play className="mr-1 inline size-3"/> {label}</div>
+                  <div className="mt-1 text-[9px] leading-4 text-white/35">{command}</div>
+                </button>
+              ))}
+            </div>
+            {lastAction && <div className="mt-3 rounded-xl border border-violet-300/15 bg-violet-300/[.035] p-3 text-[10px]">
+              <div className="font-bold text-violet-100">Action Plan</div>
+              <div className="mt-2 grid gap-1 text-white/50">
+                <div>Intent: <span className="text-white/75">{lastAction.intent}</span></div>
+                <div>Target: <span className="text-white/75">{lastAction.target || "미확정"}</span></div>
+                <div>Playbook: <span className="text-white/75">{lastAction.playbook || "미확정"}</span></div>
+                <div>Approval: <span className="text-white/75">{lastAction.requiresApproval ? "필요" : "불필요"}</span></div>
+              </div>
+            </div>}
+            <div className="mt-3 flex items-center justify-between text-[9px] text-white/30">
+              <span>OpenJarvis: {health === "online" ? "● 연결됨" : health === "checking" ? "● 확인 중" : "● 연결 안 됨"}</span>
+              <span>{jarvisUrl}</span>
+            </div>
+            <div className="mt-2 text-[9px] text-white/25">브라우저 STT/TTS는 즉시 동작하며, 실제 로컬 AI 추론은 서버에 연결된 OpenJarvis가 담당합니다. 음성 대화는 기본적으로 한 턴씩 듣고 응답 후 다시 듣는 방식입니다.</div>
           </div>
 
           <div className="space-y-5">
