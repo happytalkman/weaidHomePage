@@ -66,23 +66,18 @@ const showBootError = (error: unknown) => {
   console.error("[WeAid bootstrap error]", error);
 };
 
-(async () => {
-  try {
-    const module = await import("./App");
-    const App = module.default;
+try {
+  createRoot(rootElement).render(
+    <trpc.Provider client={trpcClient} queryClient={queryClient}>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </trpc.Provider>
+  );
 
-    createRoot(rootElement).render(
-      <trpc.Provider client={trpcClient} queryClient={queryClient}>
-        <QueryClientProvider client={queryClient}>
-          <App />
-        </QueryClientProvider>
-      </trpc.Provider>
-    );
-
-    requestAnimationFrame(() => {
-      document.getElementById("weaid-boot-fallback")?.remove();
-    });
-  } catch (error) {
-    showBootError(error);
-  }
-})();
+  requestAnimationFrame(() => {
+    document.getElementById("weaid-boot-fallback")?.remove();
+  });
+} catch (error) {
+  showBootError(error);
+}
