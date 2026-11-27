@@ -3,7 +3,7 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
-import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob } from "./db";
+import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink } from "./db";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -118,6 +118,20 @@ export const appRouter = router({
           } catch (error) {
             console.error("[Ontology] Relation creation failed:", error);
             throw new TRPCError({ code: "BAD_REQUEST", message: "Relation could not be created. Confirm both concept IRIs exist and the database is available." });
+          }
+        }),
+      linkAsset: adminProcedure
+        .input(z.object({
+          assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/),
+          conceptIri: z.string().url().max(255),
+          predicate: z.enum(["INSTANCE_OF", "LOCATED_IN", "MANAGED_BY", "DEPENDS_ON", "PROVIDES"]),
+        }))
+        .mutation(async ({ input, ctx }) => {
+          try {
+            return await createAssetConceptLink({ ...input, createdBy: ctx.user.id });
+          } catch (error) {
+            console.error("[Ontology] Asset link creation failed:", error);
+            throw new TRPCError({ code: "CONFLICT", message: "Asset link could not be created. Confirm the asset and concept exist and that the link is not duplicated." });
           }
         }),
     }),
