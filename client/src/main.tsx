@@ -1,8 +1,53 @@
 import { Component, lazy, ReactNode, Suspense } from "react";
+import { trpc } from "@/lib/trpc";
+import { UNAUTHED_ERR_MSG } from "@shared/const";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { httpBatchLink, TRPCClientError } from "@trpc/client";
+import superjson from "superjson";
 import { createRoot } from "react-dom/client";
+import { getLoginUrl } from "./const";
 import "./index.css";
 
 const App = lazy(() => import("./App"));
+const queryClient = new QueryClient();
+
+const redirectToLoginIfUnauthorized = (error: unknown) => {
+  if (!(error instanceof TRPCClientError)) return;
+  if (typeof window === "undefined") return;
+  if (error.message !== UNAUTHED_ERR_MSG) return;
+  window.location.href = getLoginUrl();
+};
+
+queryClient.getQueryCache().subscribe(event => {
+  if (event.type === "updated" && event.action.type === "error") {
+    const error = event.query.state.error;
+    redirectToLoginIfUnauthorized(error);
+    console.error("[API Query Error]", error);
+  }
+});
+
+queryClient.getMutationCache().subscribe(event => {
+  if (event.type === "updated" && event.action.type === "error") {
+    const error = event.mutation.state.error;
+    redirectToLoginIfUnauthorized(error);
+    console.error("[API Mutation Error]", error);
+  }
+});
+
+const trpcClient = trpc.createClient({
+  links: [
+    httpBatchLink({
+      url: "/api/trpc",
+      transformer: superjson,
+      fetch(input, init) {
+        return globalThis.fetch(input, {
+          ...(init ?? {}),
+          credentials: "include",
+        });
+      },
+    }),
+  ],
+});
 
 class BootstrapErrorBoundary extends Component<
   { children: ReactNode },
@@ -37,7 +82,7 @@ function BootShell() {
   return (
     <div style={{minHeight:"100vh",background:"#050d0c",color:"#e8f2ef",display:"flex",alignItems:"center",justifyContent:"center",padding:24,fontFamily:"system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"}}>
       <div style={{width:"min(920px,100%)",textAlign:"center"}}>
-        <div style={{fontSize:42,fontWeight:900,letterSpacing:"-.05em"}}>we<span style={{color:"#f87171"}}>Ai</span>d</div>
+        <div style={{fontSize:42,fontWeight:900,letterSpacing:"-.05em"}}>we<span style={{color:"#f87171"}}>Ai</span>d</span></div>
         <div style={{marginTop:10,fontSize:11,fontWeight:700,letterSpacing:".3em",color:"#8aa39c"}}>SOVEREIGN IT AUTOMATION</div>
         <div style={{margin:"42px auto 0",maxWidth:760,border:"1px solid rgba(255,255,255,.08)",borderRadius:24,padding:28,background:"linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015))"}}>
           <div style={{fontSize:10,letterSpacing:".2em",color:"#6ee7b7"}}>WEAID CONTROL PLANE</div>
@@ -56,8 +101,12 @@ if (!rootElement) throw new Error("WeAid root element is missing");
 
 createRoot(rootElement).render(
   <BootstrapErrorBoundary>
-    <Suspense fallback={<BootShell />}>
-      <App />
-    </Suspense>
+    <trpc.Provider client={trpcClient} queryClient={queryClient}>
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback={<BootShell />}>
+          <App />
+        </Suspense>
+      </QueryClientProvider>
+    </trpc.Provider>
   </BootstrapErrorBoundary>
 );
