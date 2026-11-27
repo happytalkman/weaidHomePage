@@ -467,9 +467,13 @@ export async function createAutomationAlert(input: InsertAutomationAlert) {
   return { id: Number((result as any)[0]?.insertId), deduplicated: false };
 }
 
-export async function correlateAlertToIncident(alert: AutomationAlert) {
+export async function correlateAlertToIncident(alertOrKey: AutomationAlert | string) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
+  const alert = typeof alertOrKey === "string"
+    ? (await db.select().from(automationAlerts).where(eq(automationAlerts.alertKey, alertOrKey)).limit(1))[0]
+    : alertOrKey;
+  if (!alert) throw new Error("ALERT_NOT_FOUND");
   const windowStart = new Date(alert.observedAt.getTime() - 10 * 60 * 1000);
   const existing = await db.select().from(automationIncidents)
     .where(eq(automationIncidents.status, "OPEN"))
