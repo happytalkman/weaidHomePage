@@ -1,7 +1,8 @@
 import { createContext } from "../../server/_core/context";
 import { evaluateAutomationPolicy, listAutomationAssets, resolveOntologyQuestion } from "../../server/db";
 
-const base = () => (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+const base = () => (process.env.OPENJARVIS_URL || "").replace(/\/+$/, "");
+const authHeaders = () => process.env.OPENJARVIS_API_KEY ? { "content-type": "application/json", authorization: `Bearer ${process.env.OPENJARVIS_API_KEY}` } : { "content-type": "application/json" };
 
 const tools = [
   { type: "function", function: { name: "weaid_query_ontology", description: "Query persisted WeAid ontology. Use this before guessing asset relationships or operational context.", parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] } } },
@@ -17,9 +18,10 @@ export default async function handler(req: any, res: any) {
   if (!ctx.user) return res.status(401).json({ error: "Authentication required for WeAid tools." });
 
   const callUpstream = async (body: any) => {
+    if (!base()) throw new Error("OPENJARVIS_URL is not configured");
     const upstream = await fetch(base() + "/v1/chat/completions", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: authHeaders(),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000),
     });
