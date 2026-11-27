@@ -413,7 +413,7 @@ export async function decideAutomationJob(input: {
 
 // ─── Three-layer ontology context resolver ───────────────────────
 export async function resolveOntologyQuestion(question: string, requesterId: number, isAdmin: boolean) {
-  const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}._:/-]+/gu, " ").trim();
+  const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}._:/-]+/gu, " ").trim();
   const q = normalize(question);
   const stop = new Set(["무엇", "무엇이", "어떤", "알려", "보여", "설명", "관련", "대해", "에서", "으로", "에게", "그리고", "있는", "있나요", "인가요", "어떻게", "왜", "현재", "전체", "구조"]);
   const terms = q.split(/\\s+/).map((term) => term.replace(/(에서|으로|에게|까지|부터|은|는|이|가|을|를|의|에|와|과|도|만)$/u, "")).filter((term) => term.length > 1 && !stop.has(term));
