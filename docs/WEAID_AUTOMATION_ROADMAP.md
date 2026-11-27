@@ -2,7 +2,7 @@
 
 ## Current implementation boundary
 
-The current branch provides a dashboard UI, authenticated inventory/ontology read APIs, admin-only inventory and ontology write APIs, and a protected, non-executing preview API. Inventory assets, ontology concepts, and directed relations are persisted through Drizzle/MySQL after the included migration is applied. It does **not** connect to customer hosts, execute Ansible, persist job history, collect telemetry, or provide a production approval workflow.
+The current branch provides a dashboard UI, authenticated inventory/ontology/policy read APIs, admin-only inventory/ontology/policy write APIs, and a protected, non-executing preview API. Inventory assets, ontology concepts/relations, and policy rules are persisted through Drizzle/MySQL after the included migrations are applied. It does **not** connect to customer hosts, execute Ansible, persist job history, collect telemetry, or provide a production approval workflow.
 
 The dashboard values and queue rows are demo fixtures and are labelled as such in the UI and API response.
 
@@ -18,7 +18,23 @@ The dashboard values and queue rows are demo fixtures and are labelled as such i
 8. The system records an append-only audit event and job result.
 9. A failed post-check may trigger a separately approved rollback plan.
 
-## Implemented foundation in this branch\n\n- `automation_assets`: asset key, display name, type, environment, network zone, owner, optional trusted-source hostname field, lifecycle status, and metadata. New records start in `DISCOVERED`. Manual registration deliberately does not accept hostnames; a future trusted discovery adapter must populate them.\n- `ontology_concepts`: unique IRI, label, typed concept class, and description.\n- `ontology_relations`: directed subject-predicate-object links with foreign keys to existing concept IRIs.\n- `automation.inventory.list` and `automation.ontology.snapshot`: authenticated reads.\n- `automation.inventory.register`, `automation.inventory.setStatus`, `automation.ontology.createConcept`, and `automation.ontology.createRelation`: administrator-only writes.\n- `automation.policy.list` and `automation.policy.evaluate`: authenticated policy reads/evaluation.\n- `automation.policy.create`: administrator-only policy authoring.\n- The UI displays persisted inventory and ontology records and reports unavailable database/migrations instead of substituting demo records.\n- Migration: `drizzle/0002_weaid_inventory_ontology.sql`; journal entry registered in `drizzle/meta/_journal.json`.\n\nImportant: registering an asset does not authorize it for automation. New assets start as `DISCOVERED`; only an administrator can change lifecycle status. The evaluator denies non-`ACTIVE` assets and denies by default when no policy matches. Policy priority is ascending (lower number first); DENY wins ties. An ALLOW result is a policy decision for preview only and never authorizes execution. Inventory data is not an execution allowlist, and no host connection is attempted. Database credentials and migration execution must be configured in the deployment environment.\n\nPolicy migration: `drizzle/0003_weaid_policy_engine.sql`.\n\n## Required production components
+## Implemented foundation in this branch
+
+- `automation_assets`: asset key, display name, type, environment, network zone, owner, optional trusted-source hostname field, lifecycle status, and metadata. New records start in `DISCOVERED`. Manual registration deliberately does not accept hostnames; a future trusted discovery adapter must populate them.
+- `ontology_concepts`: unique IRI, label, typed concept class, and description.
+- `ontology_relations`: directed subject-predicate-object links with foreign keys to existing concept IRIs.
+- `automation.inventory.list` and `automation.ontology.snapshot`: authenticated reads.
+- `automation.inventory.register`, `automation.inventory.setStatus`, `automation.ontology.createConcept`, and `automation.ontology.createRelation`: administrator-only writes.
+- `automation.policy.list` and `automation.policy.evaluate`: authenticated policy reads/evaluation.
+- `automation.policy.create`: administrator-only policy authoring.
+- The UI displays persisted inventory and ontology records and reports unavailable database/migrations instead of substituting demo records.
+- Migration: `drizzle/0002_weaid_inventory_ontology.sql`; journal entry registered in `drizzle/meta/_journal.json`.
+
+Important: registering an asset does not authorize it for automation. New assets start as `DISCOVERED`; only an administrator can change lifecycle status. The evaluator denies non-`ACTIVE` assets and denies by default when no policy matches. Policy priority is ascending (lower number first); DENY wins ties. An ALLOW result is a policy decision for preview only and never authorizes execution. Inventory data is not an execution allowlist, and no host connection is attempted. Database credentials and migration execution must be configured in the deployment environment.
+
+Policy migration: `drizzle/0003_weaid_policy_engine.sql`.
+
+## Required production components
 
 - **Inventory provider:** asset IDs, host groups, environment labels, ownership, network zone, OS and agent connectivity.
 - **Ontology service:** Service, Application, Host, NetworkZone, Playbook, Policy, ChangeRequest, Execution, and Evidence entities with typed relations.
@@ -66,7 +82,9 @@ Before production rollout, configure and verify:
 
 ## Current API behavior
 
-- automation.dashboard: returns explicitly labelled demo fixtures.\n- automation.inventory.*: authenticated inventory read and admin-only registration backed by MySQL.\n- automation.ontology.*: authenticated ontology snapshot and admin-only concept/relation writes backed by MySQL.
+- automation.dashboard: returns explicitly labelled demo fixtures.
+- automation.inventory.*: authenticated inventory read and admin-only registration backed by MySQL.
+- automation.ontology.*: authenticated ontology snapshot and admin-only concept/relation writes backed by MySQL.
 - automation.jobs: returns demo job fixtures.
 - automation.dryRun: authenticated preview-plan response only; does not execute a process or contact a host.
 - automation.approve: admin-gated placeholder that intentionally refuses approval until durable job and approval storage exists.
