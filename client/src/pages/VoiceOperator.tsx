@@ -152,6 +152,7 @@ export default function VoiceOperator() {
           const policyText = `미리보기 결과입니다. 대상 ${action.target}, 플레이북 ${action.playbook}. 정책은 ${policy.decision === "ALLOW" ? "허용" : "거부"}이며, 현재 시스템에서는 실제 실행을 시작하지 않습니다. 승인 후 격리된 실행기가 연결되는 구조입니다.`;
           setMessages(prev => [...prev, { role: "assistant", content: policyText, createdAt: Date.now() }]);
           if (policy.decision === "ALLOW") setMessages(prev => [...prev, { role: "assistant", content: "정책상 승인 요청을 만들 수 있습니다. 다음 단계에서 승인 요청을 생성합니다.", createdAt: Date.now() }]);
+          if (policy.decision === "ALLOW" && /승인 요청|요청 생성|진행해|승인해/u.test(normalized)) await requestApproval(action, normalized);
           speak(policyText);
         } catch (e) {
           const msg = e instanceof Error ? e.message : "정책 평가에 실패했습니다.";
