@@ -560,11 +560,6 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     inferred: true,
     rule: item.rule,
   }));
-  const competencyQuestions = questionIntent === "RELATIONSHIP_CONTEXT"
-    ? [`어떤 ${parsedSPO.subject}가 ${parsedSPO.object}와 ${parsedSPO.predicate} 관계인가?`, `${parsedSPO.subject}의 ${parsedSPO.predicate} 경로는 무엇인가?`]
-    : questionIntent === "ACTION_CONTEXT"
-      ? [`${parsedSPO.subject}에 대해 허용된 Action과 Policy는 무엇인가?`, `${parsedSPO.subject}의 Action 실행에 필요한 승인 조건은 무엇인가?`]
-      : [`${parsedSPO.subject}는 어떤 개념과 자산으로 구성되는가?`, `${parsedSPO.subject}와 연결된 운영 객체는 무엇인가?`];
 
   const subjectCandidates = selectedConcepts.filter((concept) => includesTerm(concept.label) || includesTerm(concept.conceptType)).slice(0, 5);
   const assetSubjectCandidates = selectedAssets.filter((asset) => includesTerm(asset.displayName) || includesTerm(asset.assetKey)).slice(0, 5);
@@ -582,6 +577,12 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
       objects: objectCandidates,
     },
   };
+
+  const competencyQuestions = questionIntent === "RELATIONSHIP_CONTEXT"
+    ? [`어떤 ${parsedSPO.subject}가 ${parsedSPO.object}와 ${parsedSPO.predicate} 관계인가?`, `${parsedSPO.subject}의 ${parsedSPO.predicate} 경로는 무엇인가?`]
+    : questionIntent === "ACTION_CONTEXT"
+      ? [`${parsedSPO.subject}에 대해 허용된 Action과 Policy는 무엇인가?`, `${parsedSPO.subject}의 Action 실행에 필요한 승인 조건은 무엇인가?`]
+      : [`${parsedSPO.subject}는 어떤 개념과 자산으로 구성되는가?`, `${parsedSPO.subject}와 연결된 운영 객체는 무엇인가?`];
   const questionIntent = /실행|변경|배포|재시작|승인|작업/.test(q) ? "ACTION_CONTEXT" : /의존|관계|연결|구성|구조/.test(q) ? "RELATIONSHIP_CONTEXT" : "ENTITY_CONTEXT";
   return {
     question,
