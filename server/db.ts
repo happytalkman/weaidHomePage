@@ -161,6 +161,13 @@ export async function createAutomationAsset(data: InsertAutomationAsset) {
   return { id: Number((result as any)[0]?.insertId) };
 }
 
+export async function updateAutomationAssetStatus(assetKey: string, status: "DISCOVERED" | "ACTIVE" | "MAINTENANCE" | "RETIRED") {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  await db.update(automationAssets).set({ status }).where(eq(automationAssets.assetKey, assetKey));
+  return { assetKey, status };
+}
+
 export async function listOntologySnapshot() {
   const db = await getDb();
   if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
@@ -225,7 +232,7 @@ export async function evaluateAutomationPolicy(assetKey: string, playbookId: str
     .where(eq(automationPolicies.enabled, true))
     .orderBy(asc(automationPolicies.priority), asc(automationPolicies.id))
     .limit(500);
-  const match = policies.find(policy =>
+  const match = policies.sort((a, b) => a.priority - b.priority || (a.decision === b.decision ? a.id - b.id : a.decision === "DENY" ? -1 : 1)).find(policy =>
     (policy.assetType === "ANY" || policy.assetType === asset.assetType) &&
     (policy.environment === "ANY" || policy.environment === asset.environment) &&
     (policy.playbookId === "*" || policy.playbookId === playbookId)
