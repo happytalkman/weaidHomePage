@@ -179,7 +179,7 @@ export const appRouter = router({
     dryRun: protectedProcedure
       .input(z.object({
         title: z.string().trim().min(1).max(200),
-        target: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/, "Target must be an inventory alias, not a hostname or path").max(200),
+        target: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/, "Target must be an uppercase inventory asset key").max(80),
         playbook: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/, "Playbook must be a repository identifier, not a path").max(120).default("site.yml"),
       }))
       .mutation(async ({ input, ctx }) => {
