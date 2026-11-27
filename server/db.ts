@@ -448,18 +448,34 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
   const matchedConcepts = snapshot.concepts.filter((concept) =>
     includesTerm(concept.label) || includesTerm(concept.iri) || includesTerm(concept.conceptType) || (typeAliases[concept.conceptType] ?? []).some(includesTerm)
   );
-  const selectedConcepts = matchedConcepts.length ? matchedConcepts : snapshot.concepts.slice(0, 40);
-  const selectedIris = new Set(selectedConcepts.map((concept) => concept.iri));
-  const assetTypeAliases: Record<string, string[]> = { SERVER: ["서버", "호스트"], VM: ["가상머신", "vm"], NETWORK: ["네트워크", "망"], APPLICATION: ["애플리케이션", "앱"] };
+  const assetTypeAliases: Record<string, string[]> = { SERVER: ["서버", "호스트", "server", "host"], VM: ["가상머신", "가상 서버", "vm", "virtual machine"], NETWORK: ["네트워크", "망", "network"], APPLICATION: ["애플리케이션", "앱", "application"] };
   const matchedAssets = assets.filter((asset) => includesTerm(asset.displayName) || includesTerm(asset.assetKey) || includesTerm(asset.assetType) || includesTerm(asset.environment) || (assetTypeAliases[asset.assetType] ?? []).some(includesTerm));
-  const selectedAssets = matchedAssets.length ? matchedAssets : assets.slice(0, 30);
+  const seedIris = new Set(matchedConcepts.map((concept) => concept.iri));
+  for (const link of snapshot.assetLinks) {
+    if (matchedAssets.some((asset) => asset.assetKey === link.assetKey)) seedIris.add(link.conceptIri);
+  }
+  const neighborIris = new Set(snapshot.relations.flatMap((relation) => {
+    if (seedIris.has(relation.subjectIri)) return [relation.objectIri];
+    if (seedIris.has(relation.objectIri)) return [relation.subjectIri];
+    return [];
+  }));
+  const selectedConcepts = seedIris.size
+    ? snapshot.concepts.filter((concept) => seedIris.has(concept.iri) || neighborIris.has(concept.iri)).slice(0, 80)
+    : snapshot.concepts.slice(0, 40);
+  const selectedIris = new Set(selectedConcepts.map((concept) => concept.iri));
+  const linkedAssetKeys = new Set(snapshot.assetLinks.filter((link) => selectedIris.has(link.conceptIri)).map((link) => link.assetKey));
+  const selectedAssetKeys = new Set(matchedAssets.map((asset) => asset.assetKey));
+  for (const key of linkedAssetKeys) selectedAssetKeys.add(key);
+  if (!selectedAssetKeys.size && !matchedConcepts.length) {
+    for (const asset of assets.slice(0, 30)) selectedAssetKeys.add(asset.assetKey);
+  }
+  const selectedAssets = assets.filter((asset) => selectedAssetKeys.has(asset.assetKey)).slice(0, 60);
   const assetKeys = new Set(selectedAssets.map((asset) => asset.assetKey));
   const matchedRelations = snapshot.relations.filter((relation) =>
-    (selectedIris.has(relation.subjectIri) || selectedIris.has(relation.objectIri) || predicateMatch(relation.predicate)) &&
-    (matchedConcepts.length === 0 || selectedIris.has(relation.subjectIri) || selectedIris.has(relation.objectIri))
+    selectedIris.has(relation.subjectIri) && selectedIris.has(relation.objectIri)
   );
   const matchedAssetLinks = snapshot.assetLinks.filter((link) =>
-    assetKeys.has(link.assetKey) || selectedIris.has(link.conceptIri)
+    assetKeys.has(link.assetKey) && selectedIris.has(link.conceptIri)
   );
   const wantsPolicy = terms.some((term) => ["정책", "policy", "승인", "규칙", "플레이북"].includes(term));
   const wantsJobs = terms.some((term) => ["작업", "실행", "승인", "변경", "배포"].includes(term));
