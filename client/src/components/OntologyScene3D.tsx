@@ -123,7 +123,7 @@ export default function OntologyScene3D({nodes,triples,selectedId,onSelect,onSel
       graph.add(arrow);
       const mid=start.clone().add(end).multiplyScalar(.5);
       const edgeLabel=labelSprite(triple.predicate,color,.43);
-      if(edgeLabel){edgeLabel.position.copy(mid);edgeLabel.position.y+=.22;graph.add(edgeLabel);}
+      if(edgeLabel){edgeLabel.userData.triple=triple;edgeLabel.position.copy(mid);edgeLabel.position.y+=.22;graph.add(edgeLabel);}
     });
 
     const raycaster=new THREE.Raycaster();
