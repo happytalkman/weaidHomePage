@@ -8,12 +8,6 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
 
-// Demo-only records. Replace with persisted inventory/job tables before production use.
-const automationJobs = [
-  { id: "DEMO-JOB-001", state: "DEMO", title: "web-prod rolling restart", target: "sample inventory · web-prod-01 ~ 08", progress: 72 },
-  { id: "DEMO-JOB-002", state: "DEMO", title: "DB patch preview", target: "sample change · CHG-218", progress: 0 },
-  { id: "DEMO-JOB-003", state: "DEMO", title: "Backup integrity check", target: "sample storage cluster", progress: 100 },
-];
 const enrollmentInput = z.object({
   name: z.string().min(1, "Name is required").max(200),
   email: z.string().email("Invalid email address").max(320),
@@ -189,16 +183,58 @@ export const appRouter = router({
           }
         }),
     }),
-    // This endpoint intentionally returns clearly labelled sample data until a real
-    // inventory/metrics provider and persistent job store are configured.
-    dashboard: publicProcedure.query(() => ({
-      mode: "DEMO" as const,
-      metrics: { servers: 128, successRate: 96.8, runningPlaybooks: 0, approvals: 0, criticalAlerts: 0, auditRetentionDays: 0 },
-      jobs: automationJobs,
-      modules: ["ops", "performance", "inventory", "change", "security", "backup"],
-      topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"] },
-      notice: "표시된 수치는 데모 데이터이며 실제 인프라 상태가 아닙니다.",
-    })),
+    // Read-only operational summary. Missing DB/provider data is reported as unavailable;
+    // no synthetic servers, jobs, success rates, or alerts are returned.
+    dashboard: publicProcedure.query(async () => {
+      try {
+        const [assets, snapshot, policies, persistedJobs] = await Promise.all([
+          listAutomationAssets(),
+          listOntologySnapshot(),
+          listAutomationPolicies(),
+          listAutomationJobs(),
+        ]);
+        const activeJobs = persistedJobs.filter(job => job.status === "AWAITING_APPROVAL" || job.status === "APPROVED");
+        return {
+          mode: "CONNECTED" as const,
+          metrics: {
+            servers: assets.filter(asset => asset.assetType === "SERVER" || asset.assetType === "VM").length,
+            successRate: null,
+            runningPlaybooks: null,
+            approvals: persistedJobs.filter(job => job.status === "AWAITING_APPROVAL").length,
+            criticalAlerts: null,
+            auditRetentionDays: null,
+          },
+          jobs: persistedJobs.slice(0, 8).map(job => ({
+            id: job.jobId,
+            state: job.status,
+            title: job.title,
+            target: job.assetKey,
+            progress: job.status === "APPROVED" ? 100 : job.status === "AWAITING_APPROVAL" ? 0 : null,
+          })),
+          counts: {
+            assets: assets.length,
+            concepts: snapshot.concepts.length,
+            relations: snapshot.relations.length,
+            policies: policies.length,
+            jobs: persistedJobs.length,
+          },
+          modules: ["ops", "performance", "inventory", "change", "security", "backup"],
+          topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"], activeJobs: activeJobs.length },
+          notice: "Inventory · Ontology · Policy · Job Queue는 연결된 운영 DB에서 조회되었습니다. 실행기는 연결되지 않았습니다.",
+        };
+      } catch (error) {
+        console.error("[Automation] Dashboard query failed:", error);
+        return {
+          mode: "UNAVAILABLE" as const,
+          metrics: { servers: null, successRate: null, runningPlaybooks: null, approvals: null, criticalAlerts: null, auditRetentionDays: null },
+          jobs: [],
+          counts: { assets: null, concepts: null, relations: null, policies: null, jobs: null },
+          modules: ["ops", "performance", "inventory", "change", "security", "backup"],
+          topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"], activeJobs: null },
+          notice: "운영 DB에 연결되지 않았습니다. DATABASE_URL과 migration 상태를 확인하세요.",
+        };
+      }
+    }),
     // Generates a non-executing preview only. No shell command or remote host is invoked.
     dryRun: protectedProcedure
       .input(z.object({
