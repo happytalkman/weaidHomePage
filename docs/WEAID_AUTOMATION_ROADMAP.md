@@ -43,6 +43,13 @@ Policy migration: `drizzle/0003_weaid_policy_engine.sql`.
 Job/approval migration: `drizzle/0004_weaid_job_approval.sql`.
 Asset-to-ontology mapping migration: `drizzle/0005_weaid_asset_ontology_links.sql`.
 
+## Three-layer natural-language ontology context
+
+- `docs/WEAID_ONTOLOGY_3LAYER.md` defines Semantic (TBox), Kinetic (ABox/inventory), and Dynamic (policy/job/action context), plus the S-P-O and Node/Edge/Link model.
+- `automation.ontology.contextQuery` provides authenticated, read-only Korean/English lexical context retrieval. It returns graph nodes, S-P-O triples, layer counts, and intent hints; non-admin job visibility is restricted to the request owner.
+- `client/src/components/OntologyExplorer.tsx` renders the three layers and S-P-O graph with D3 force layout, edge/node inspection, and layer filters.
+- This is an initial dictionary/alias resolver, not full semantic NLU, an OWL reasoner, or an LLM parser. A real Three.js WebGL renderer is not yet implemented; do not load public CDN code in the sovereign deployment. Add a pinned dependency and committed lockfile before the Three.js phase.
+
 ## Required production components
 
 - **Inventory provider:** asset IDs, host groups, environment labels, ownership, network zone, OS and agent connectivity.
