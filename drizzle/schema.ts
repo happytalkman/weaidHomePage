@@ -1,4 +1,4 @@
-import { index, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { boolean, index, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -97,3 +97,25 @@ export const ontologyRelations = mysqlTable("ontology_relations", {
 ]);
 export type OntologyRelation = typeof ontologyRelations.$inferSelect;
 export type InsertOntologyRelation = typeof ontologyRelations.$inferInsert;
+
+
+/**
+ * Explicit, ordered policy rules. No matching rule means DENY.
+ * ALLOW only authorizes a preview decision; it never starts execution.
+ */
+export const automationPolicies = mysqlTable("automation_policies", {
+  id: int("id").autoincrement().primaryKey(),
+  policyKey: varchar("policyKey", { length: 100 }).notNull().unique(),
+  displayName: varchar("displayName", { length: 160 }).notNull(),
+  assetType: mysqlEnum("assetType", ["ANY", "SERVER", "VM", "NETWORK", "APPLICATION"]).default("ANY").notNull(),
+  environment: mysqlEnum("environment", ["ANY", "DEV", "STAGING", "PROD"]).default("ANY").notNull(),
+  playbookId: varchar("playbookId", { length: 120 }).notNull(),
+  decision: mysqlEnum("decision", ["ALLOW", "DENY"]).notNull(),
+  priority: int("priority").default(100).notNull(),
+  enabled: boolean("enabled").default(true).notNull(),
+  description: text("description"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export type AutomationPolicy = typeof automationPolicies.$inferSelect;
+export type InsertAutomationPolicy = typeof automationPolicies.$inferInsert;
