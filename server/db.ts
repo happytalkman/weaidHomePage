@@ -521,6 +521,51 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     })),
   ];
   const relationTerms = terms.filter((term) => Object.values(predicateAliases).flat().some((alias) => normalize(alias).includes(term) || term.includes(normalize(alias))));
+  const directTripleKeys = new Set(matchedRelations.map((relation) => `${relation.subjectIri}|${relation.predicate}|${relation.objectIri}`));
+  const inferredRelationKeys = new Set<string>();
+  const inferredRelations: Array<{subjectIri:string; predicate:string; objectIri:string; rule:string}> = [];
+  const adjacency = new Map<string, Array<{predicate:string; objectIri:string}>>();
+  for (const relation of snapshot.relations) {
+    const list = adjacency.get(relation.subjectIri) ?? [];
+    list.push({predicate: relation.predicate, objectIri: relation.objectIri});
+    adjacency.set(relation.subjectIri, list);
+  }
+  const inferTransitive = new Set(["subClassOf", "subPropertyOf", "dependsOn", "DEPENDS_ON", "locatedIn", "LOCATED_IN"]);
+  for (const relation of matchedRelations) {
+    if (!inferTransitive.has(relation.predicate)) continue;
+    const queue = [{iri: relation.objectIri, depth: 1}];
+    const visited = new Set<string>();
+    while (queue.length && queue[0].depth < 3) {
+      const current = queue.shift()!;
+      if (visited.has(current.iri)) continue;
+      visited.add(current.iri);
+      for (const next of adjacency.get(current.iri) ?? []) {
+        if (next.predicate !== relation.predicate) continue;
+        const key = `${relation.subjectIri}|${relation.predicate}|${next.objectIri}`;
+        if (!directTripleKeys.has(key) && !inferredRelationKeys.has(key)) {
+          inferredRelationKeys.add(key);
+          inferredRelations.push({subjectIri: relation.subjectIri, predicate: relation.predicate, objectIri: next.objectIri, rule: `transitive(${relation.predicate})`});
+        }
+        queue.push({iri: next.objectIri, depth: current.depth + 1});
+      }
+    }
+  }
+  const inferredTriples = inferredRelations.map((item) => ({
+    subject: labelByIri.get(item.subjectIri) ?? item.subjectIri,
+    predicate: item.predicate,
+    object: labelByIri.get(item.objectIri) ?? item.objectIri,
+    layer: "SEMANTIC" as const,
+    sourceId: item.subjectIri,
+    targetId: item.objectIri,
+    inferred: true,
+    rule: item.rule,
+  }));
+  const competencyQuestions = questionIntent === "RELATIONSHIP_CONTEXT"
+    ? [`어떤 ${parsedSPO.subject}가 ${parsedSPO.object}와 ${parsedSPO.predicate} 관계인가?`, `${parsedSPO.subject}의 ${parsedSPO.predicate} 경로는 무엇인가?`]
+    : questionIntent === "ACTION_CONTEXT"
+      ? [`${parsedSPO.subject}에 대해 허용된 Action과 Policy는 무엇인가?`, `${parsedSPO.subject}의 Action 실행에 필요한 승인 조건은 무엇인가?`]
+      : [`${parsedSPO.subject}는 어떤 개념과 자산으로 구성되는가?`, `${parsedSPO.subject}와 연결된 운영 객체는 무엇인가?`];
+
   const subjectCandidates = selectedConcepts.filter((concept) => includesTerm(concept.label) || includesTerm(concept.conceptType)).slice(0, 5);
   const assetSubjectCandidates = selectedAssets.filter((asset) => includesTerm(asset.displayName) || includesTerm(asset.assetKey)).slice(0, 5);
   const predicateCandidate = matchedRelations[0]?.predicate ?? Object.entries(predicateAliases).find(([, aliases]) => aliases.some((alias) => q.includes(normalize(alias))))?.[0] ?? relationTerms[0] ?? "relatedTo";
@@ -542,6 +587,9 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     question,
     questionIntent,
     parsedSPO,
+    competencyQuestions,
+    inferredTriples,
+    inference: { enabled: true, rules: ["bounded-transitive:subClassOf", "bounded-transitive:subPropertyOf", "bounded-transitive:dependsOn", "bounded-transitive:locatedIn"], maxDepth: 3 },
     matchedTerms: terms,
     matchedConceptCount: matchedConcepts.length,
     nodes,
