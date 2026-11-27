@@ -1,4 +1,4 @@
-import { ingestAutomationMetrics, ingestAutomationLogs, createAutomationAlert, createAutomationIncident } from "../../server/db";
+import { ingestAutomationMetrics, ingestAutomationLogs, createAutomationAlert, createAutomationIncident, correlateAlertToIncident } from "../../server/db";
 
 const authorized = (req: any) => {
   const configured = process.env.WEAID_HEC_TOKEN;
@@ -47,7 +47,7 @@ export default async function handler(req: any, res: any) {
     alerts: { accepted:0 },
     incidents: { accepted:0 },
   };
-  for (const alert of alerts) { await createAutomationAlert(alert); result.alerts.accepted++; }
+  for (const alert of alerts) { const created = await createAutomationAlert(alert); result.alerts.accepted++; if (!created.deduplicated) { const persisted = await (async () => { const list = await import("../../server/db"); return list.listAutomationAlerts(); })(); const current = persisted.find(a => a.alertKey === alert.alertKey); if (current) await correlateAlertToIncident(current); } }
   for (const incident of incidents) { await createAutomationIncident(incident); result.incidents.accepted++; }
   return res.status(200).json({ text:"Success", ...result });
 }
