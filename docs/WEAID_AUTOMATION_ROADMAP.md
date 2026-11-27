@@ -27,7 +27,7 @@ The dashboard values and queue rows are demo fixtures and are labelled as such i
 - `automation.inventory.register`, `automation.inventory.setStatus`, `automation.ontology.createConcept`, and `automation.ontology.createRelation`: administrator-only writes.
 - `automation.policy.list` and `automation.policy.evaluate`: authenticated policy reads/evaluation.
 - `automation.policy.create`: administrator-only policy authoring.
-- The UI displays persisted inventory and ontology records and reports unavailable database/migrations instead of substituting demo records.
+- The UI displays persisted inventory, ontology, and policy records and reports unavailable database/migrations instead of substituting demo records.
 - Migration: `drizzle/0002_weaid_inventory_ontology.sql`; journal entry registered in `drizzle/meta/_journal.json`.
 
 Important: registering an asset does not authorize it for automation. New assets start as `DISCOVERED`; only an administrator can change lifecycle status. The evaluator denies non-`ACTIVE` assets and denies by default when no policy matches. Policy priority is ascending (lower number first); DENY wins ties. An ALLOW result is a policy decision for preview only and never authorizes execution. Inventory data is not an execution allowlist, and no host connection is attempted. Database credentials and migration execution must be configured in the deployment environment.
@@ -73,7 +73,7 @@ Every transition must be server-side validated and audited. The browser must nev
 ## Deployment prerequisites
 
 Before production rollout, configure and verify:
-- Apply the included inventory/ontology migration and configure `DATABASE_URL`; add further migrations for change requests, jobs, approvals, execution events, and audit records.
+- Apply migrations `0002_weaid_inventory_ontology.sql` and `0003_weaid_policy_engine.sql`, and configure `DATABASE_URL`; add further migrations for change requests, jobs, approvals, execution events, and audit records.
 - SSO/OIDC roles for requester, operator, approver, and auditor.
 - Secrets manager integration and executor service identity.
 - Ansible Runner worker image, pinned Ansible collections, signed playbook source, and approved inventories.
