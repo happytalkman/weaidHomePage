@@ -409,3 +409,107 @@ export async function decideAutomationJob(input: {
     return { jobId: input.jobId, status: nextState };
   });
 }
+
+
+// ─── Three-layer ontology context resolver ───────────────────────
+export async function resolveOntologyQuestion(question: string, requesterId: number, isAdmin: boolean) {
+  const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}._:/-]+/gu, " ").trim();
+  const q = normalize(question);
+  const stop = new Set(["무엇", "무엇이", "어떤", "알려", "보여", "설명", "관련", "대해", "에서", "으로", "에게", "그리고", "있는", "있나요", "인가요", "어떻게", "왜", "현재", "전체", "구조"]);
+  const terms = q.split(/\\s+/).filter((term) => term.length > 1 && !stop.has(term));
+  const [assets, snapshot, policies, jobs] = await Promise.all([
+    listAutomationAssets(),
+    listOntologySnapshot(),
+    listAutomationPolicies(),
+    listAutomationJobs(isAdmin ? undefined : requesterId),
+  ]);
+  const includesTerm = (value: string) => {
+    const haystack = normalize(value);
+    return terms.some((term) => haystack.includes(term) || term.includes(haystack));
+  };
+  const predicateAliases: Record<string, string[]> = {
+    dependsOn: ["의존", "종속", "depends", "dependency"],
+    provides: ["제공", "provides"],
+    locatedIn: ["위치", "소속", "located"],
+    instanceOf: ["유형", "인스턴스", "instance"],
+    manages: ["관리", "담당", "manage"],
+    connectsTo: ["연결", "connect"],
+  };
+  const predicateMatch = (predicate: string) => {
+    const aliases = predicateAliases[predicate] ?? [predicate.toLocaleLowerCase()];
+    return terms.some((term) => aliases.some((alias) => normalize(alias).includes(term) || term.includes(normalize(alias))));
+  };
+  const matchedConcepts = snapshot.concepts.filter((concept) =>
+    includesTerm(concept.label) || includesTerm(concept.iri) || includesTerm(concept.conceptType)
+  );
+  const selectedConcepts = matchedConcepts.length ? matchedConcepts : snapshot.concepts.slice(0, 40);
+  const selectedIris = new Set(selectedConcepts.map((concept) => concept.iri));
+  const matchedAssets = assets.filter((asset) => includesTerm(asset.displayName) || includesTerm(asset.assetKey) || includesTerm(asset.assetType) || includesTerm(asset.environment));
+  const selectedAssets = matchedAssets.length ? matchedAssets : assets.slice(0, 30);
+  const assetKeys = new Set(selectedAssets.map((asset) => asset.assetKey));
+  const matchedRelations = snapshot.relations.filter((relation) =>
+    (selectedIris.has(relation.subjectIri) || selectedIris.has(relation.objectIri) || predicateMatch(relation.predicate)) &&
+    (matchedConcepts.length === 0 || selectedIris.has(relation.subjectIri) || selectedIris.has(relation.objectIri))
+  );
+  const matchedAssetLinks = snapshot.assetLinks.filter((link) =>
+    assetKeys.has(link.assetKey) || selectedIris.has(link.conceptIri)
+  );
+  const selectedPolicies = policies.filter((policy) =>
+    includesTerm(policy.displayName) || includesTerm(policy.policyKey) || includesTerm(policy.playbookId) || includesTerm(policy.decision)
+  ).slice(0, 30);
+  const selectedJobs = jobs.filter((job) =>
+    includesTerm(job.title) || includesTerm(job.assetKey) || includesTerm(job.playbookId) || includesTerm(job.status)
+  ).slice(0, 30);
+
+  const nodes = [
+    ...selectedConcepts.map((item) => ({ id: `semantic:${item.iri}`, label: item.label, layer: "SEMANTIC" as const, kind: item.conceptType, detail: item.description ?? item.iri, iri: item.iri })),
+    ...selectedAssets.map((item) => ({ id: `kinetic:${item.assetKey}`, label: item.displayName, layer: "KINETIC" as const, kind: item.assetType, detail: `${item.assetKey} · ${item.environment} · ${item.status}`, assetKey: item.assetKey })),
+    ...selectedPolicies.map((item) => ({ id: `dynamic:policy:${item.policyKey}`, label: item.displayName, layer: "DYNAMIC" as const, kind: "POLICY_ACTION", detail: `${item.decision} · ${item.playbookId} · priority ${item.priority}` })),
+    ...selectedJobs.map((item) => ({ id: `dynamic:job:${item.jobId}`, label: item.title, layer: "DYNAMIC" as const, kind: "JOB_ACTION", detail: `${item.status} · ${item.assetKey} · ${item.playbookId}` })),
+  ];
+  const labelByIri = new Map(snapshot.concepts.map((item) => [item.iri, item.label]));
+  const triples = [
+    ...matchedRelations.map((item) => ({
+      subject: labelByIri.get(item.subjectIri) ?? item.subjectIri,
+      predicate: item.predicate,
+      object: labelByIri.get(item.objectIri) ?? item.objectIri,
+      layer: "SEMANTIC" as const,
+      sourceId: item.subjectIri,
+      targetId: item.objectIri,
+    })),
+    ...matchedAssetLinks.map((item) => ({
+      subject: assets.find((asset) => asset.assetKey === item.assetKey)?.displayName ?? item.assetKey,
+      predicate: item.predicate,
+      object: labelByIri.get(item.conceptIri) ?? item.conceptIri,
+      layer: "KINETIC" as const,
+      sourceId: `kinetic:${item.assetKey}`,
+      targetId: `semantic:${item.conceptIri}`,
+    })),
+    ...selectedJobs.map((item) => ({
+      subject: item.assetKey,
+      predicate: "hasRequestedAction",
+      object: item.title,
+      layer: "DYNAMIC" as const,
+      sourceId: `kinetic:${item.assetKey}`,
+      targetId: `dynamic:job:${item.jobId}`,
+    })),
+  ];
+  const relationTerms = terms.filter((term) => Object.values(predicateAliases).flat().some((alias) => normalize(alias).includes(term) || term.includes(normalize(alias))));
+  const questionIntent = /실행|변경|배포|재시작|승인|작업/.test(q) ? "ACTION_CONTEXT" : /의존|관계|연결|구성|구조/.test(q) ? "RELATIONSHIP_CONTEXT" : "ENTITY_CONTEXT";
+  return {
+    question,
+    questionIntent,
+    matchedTerms: terms,
+    matchedConceptCount: matchedConcepts.length,
+    nodes,
+    triples: triples.slice(0, 100),
+    layers: {
+      semantic: { concepts: selectedConcepts.length, relations: matchedRelations.length, description: "업무 의미·타입·규칙·개념 관계" },
+      kinetic: { assets: selectedAssets.length, links: matchedAssetLinks.length, description: "실제 인프라 자산과 운영 인스턴스" },
+      dynamic: { policies: selectedPolicies.length, jobs: selectedJobs.length, description: "정책 판단·승인 요청·작업 상태" },
+    },
+    explanation: matchedConcepts.length || matchedAssets.length || triples.length
+      ? "질의에서 식별한 개념과 자산을 중심으로 S-P-O 관계를 구성했습니다. Dynamic 계층은 정책 및 작업 이력의 현재 상태를 보여주며, 표시된 승인 상태가 실제 실행을 의미하지는 않습니다."
+      : "정확히 일치하는 개념을 찾지 못해 등록된 기본 온톨로지 맥락을 표시합니다. 용어 사전과 동의어를 확장하면 자연어 해석 정확도를 높일 수 있습니다.",
+  };
+}
