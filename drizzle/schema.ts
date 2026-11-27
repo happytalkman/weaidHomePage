@@ -1,4 +1,4 @@
-import { boolean, index, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { boolean, index, int, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -153,7 +153,7 @@ export const automationJobApprovals = mysqlTable("automation_job_approvals", {
   decision: mysqlEnum("decision", ["APPROVE", "REJECT"]).notNull(),
   comment: varchar("comment", { length: 1000 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, (table) => [index("automation_job_approvals_job_idx").on(table.jobId)]);
+}, (table) => [uniqueIndex("automation_job_approvals_job_unique").on(table.jobId)]);
 export type AutomationJobApproval = typeof automationJobApprovals.$inferSelect;
 
 /** Append-only state transition and request history. */
