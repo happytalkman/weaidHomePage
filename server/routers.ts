@@ -266,6 +266,7 @@ export const appRouter = router({
               requestedBy: ctx.user.id,
               policyDecision: policy.decision,
               policyReason: policy.reason,
+              ontologyContext: policy.ontologyContext,
             });
           } catch (error) {
             if (error instanceof TRPCError) throw error;
