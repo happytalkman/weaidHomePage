@@ -231,7 +231,7 @@ export async function evaluateAutomationPolicy(assetKey: string, playbookId: str
   const assets = await db.select().from(automationAssets).where(eq(automationAssets.assetKey, assetKey)).limit(1);
   const asset = assets[0];
   if (!asset) {
-    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ASSET_NOT_FOUND", approvalRequired: false, executionAllowed: false };
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ASSET_NOT_FOUND", approvalRequired: false, executionAllowed: false, ontologyContext: [] };
   }
   const ontologyContext = await db.select({
     predicate: automationAssetConceptLinks.predicate,
@@ -309,6 +309,7 @@ export async function createAutomationJob(input: {
   requestedBy: number;
   policyDecision: "ALLOW" | "DENY";
   policyReason: string;
+  ontologyContext: unknown[];
   idempotencyKey: string;
 }) {
   const db = await getDb();
@@ -328,6 +329,7 @@ export async function createAutomationJob(input: {
     requestedBy: input.requestedBy,
     policyDecision: input.policyDecision,
     policyReason: input.policyReason,
+    ontologyContext: input.ontologyContext,
     executionAllowed: false,
   });
   const planHash = createHash("sha256").update(planJson).digest("hex");
