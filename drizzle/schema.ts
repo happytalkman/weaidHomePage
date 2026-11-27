@@ -119,3 +119,52 @@ export const automationPolicies = mysqlTable("automation_policies", {
 }, (table) => [index("automation_policies_priority_idx").on(table.enabled, table.priority, table.id)]);
 export type AutomationPolicy = typeof automationPolicies.$inferSelect;
 export type InsertAutomationPolicy = typeof automationPolicies.$inferInsert;
+
+
+/** Durable request state. APPROVED is not an execution state; no runner is connected. */
+export const automationJobs = mysqlTable("automation_jobs", {
+  id: int("id").autoincrement().primaryKey(),
+  jobId: varchar("jobId", { length: 64 }).notNull().unique(),
+  title: varchar("title", { length: 200 }).notNull(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "restrict" }),
+  playbookId: varchar("playbookId", { length: 120 }).notNull(),
+  requestedBy: int("requestedBy").notNull().references(() => users.id, { onDelete: "restrict" }),
+  status: mysqlEnum("status", ["AWAITING_APPROVAL", "APPROVED", "REJECTED", "EXPIRED"]).notNull(),
+  policyDecision: mysqlEnum("policyDecision", ["ALLOW", "DENY"]).notNull(),
+  policyReason: varchar("policyReason", { length: 100 }).notNull(),
+  planHash: varchar("planHash", { length: 64 }).notNull(),
+  planJson: text("planJson").notNull(),
+  idempotencyKey: varchar("idempotencyKey", { length: 128 }).notNull().unique(),
+  approvalExpiresAt: timestamp("approvalExpiresAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [
+  index("automation_jobs_status_created_idx").on(table.status, table.createdAt),
+  index("automation_jobs_asset_idx").on(table.assetKey),
+]);
+export type AutomationJob = typeof automationJobs.$inferSelect;
+export type InsertAutomationJob = typeof automationJobs.$inferInsert;
+
+/** One immutable approval/rejection decision per job. Requester cannot approve own job. */
+export const automationJobApprovals = mysqlTable("automation_job_approvals", {
+  id: int("id").autoincrement().primaryKey(),
+  jobId: varchar("jobId", { length: 64 }).notNull().references(() => automationJobs.jobId, { onDelete: "restrict" }),
+  approverId: int("approverId").notNull().references(() => users.id, { onDelete: "restrict" }),
+  decision: mysqlEnum("decision", ["APPROVE", "REJECT"]).notNull(),
+  comment: varchar("comment", { length: 1000 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => [index("automation_job_approvals_job_idx").on(table.jobId)]);
+export type AutomationJobApproval = typeof automationJobApprovals.$inferSelect;
+
+/** Append-only state transition and request history. */
+export const automationJobEvents = mysqlTable("automation_job_events", {
+  id: int("id").autoincrement().primaryKey(),
+  jobId: varchar("jobId", { length: 64 }).notNull().references(() => automationJobs.jobId, { onDelete: "restrict" }),
+  actorId: int("actorId").references(() => users.id, { onDelete: "set null" }),
+  eventType: varchar("eventType", { length: 80 }).notNull(),
+  fromState: varchar("fromState", { length: 40 }),
+  toState: varchar("toState", { length: 40 }).notNull(),
+  detail: text("detail"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => [index("automation_job_events_job_created_idx").on(table.jobId, table.createdAt)]);
+export type AutomationJobEvent = typeof automationJobEvents.$inferSelect;
