@@ -87,9 +87,9 @@ export type InsertOntologyConcept = typeof ontologyConcepts.$inferInsert;
 /** Directed RDF-like subject-predicate-object links between governed concepts. */
 export const ontologyRelations = mysqlTable("ontology_relations", {
   id: int("id").autoincrement().primaryKey(),
-  subjectIri: varchar("subjectIri", { length: 255 }).notNull(),
+  subjectIri: varchar("subjectIri", { length: 255 }).notNull().references(() => ontologyConcepts.iri, { onDelete: "restrict" }),
   predicate: varchar("predicate", { length: 120 }).notNull(),
-  objectIri: varchar("objectIri", { length: 255 }).notNull(),
+  objectIri: varchar("objectIri", { length: 255 }).notNull().references(() => ontologyConcepts.iri, { onDelete: "restrict" }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 export type OntologyRelation = typeof ontologyRelations.$inferSelect;
