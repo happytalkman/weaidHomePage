@@ -82,7 +82,7 @@ function BootShell() {
   return (
     <div style={{minHeight:"100vh",background:"#050d0c",color:"#e8f2ef",display:"flex",alignItems:"center",justifyContent:"center",padding:24,fontFamily:"system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"}}>
       <div style={{width:"min(920px,100%)",textAlign:"center"}}>
-        <div style={{fontSize:42,fontWeight:900,letterSpacing:"-.05em"}}>we<span style={{color:"#f87171"}}>Ai</span>d</span></div>
+        <div style={{fontSize:42,fontWeight:900,letterSpacing:"-.05em"}}>we<span style={{color:"#f87171"}}>Ai</span>d</div>
         <div style={{marginTop:10,fontSize:11,fontWeight:700,letterSpacing:".3em",color:"#8aa39c"}}>SOVEREIGN IT AUTOMATION</div>
         <div style={{margin:"42px auto 0",maxWidth:760,border:"1px solid rgba(255,255,255,.08)",borderRadius:24,padding:28,background:"linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.015))"}}>
           <div style={{fontSize:10,letterSpacing:".2em",color:"#6ee7b7"}}>WEAID CONTROL PLANE</div>
