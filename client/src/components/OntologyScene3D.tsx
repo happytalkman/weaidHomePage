@@ -4,7 +4,7 @@ import * as THREE from "three";
 type Layer = "SEMANTIC" | "KINETIC" | "DYNAMIC";
 type GraphNode = { id:string; label:string; layer:Layer; kind:string; detail:string; iri?:string; assetKey?:string };
 type GraphTriple = { subject:string; predicate:string; object:string; layer:Layer; sourceId:string; targetId:string };
-type Props = { nodes:GraphNode[]; triples:GraphTriple[]; selectedId:string|null; onSelect:(id:string)=>void };
+type Props = { nodes:GraphNode[]; triples:GraphTriple[]; selectedId:string|null; onSelect:(id:string)=>void; onSelectTriple:(triple:GraphTriple)=>void };
 
 const colors:Record<Layer,number>={SEMANTIC:0x60a5fa,KINETIC:0x34d399,DYNAMIC:0xfbbf24};
 const xByLayer:Record<Layer,number>={SEMANTIC:-7,KINETIC:0,DYNAMIC:7};
@@ -28,7 +28,7 @@ function labelSprite(text:string,color:number,scale=1) {
   return sprite;
 }
 
-export default function OntologyScene3D({nodes,triples,selectedId,onSelect}:Props) {
+export default function OntologyScene3D({nodes,triples,selectedId,onSelect,onSelectTriple}:Props) {
   const mountRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const mount=mountRef.current;
@@ -114,9 +114,11 @@ export default function OntologyScene3D({nodes,triples,selectedId,onSelect}:Prop
       const start=source.clone().add(direction.clone().normalize().multiplyScalar(.38));
       const end=target.clone().sub(direction.clone().normalize().multiplyScalar(.48));
       const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([start,end]),new THREE.LineBasicMaterial({color,transparent:true,opacity:.7}));
+      line.userData.triple=triple;
       graph.add(line);
       const arrow=new THREE.Mesh(new THREE.ConeGeometry(.105,.3,9),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.28}));
       arrow.position.copy(end);
+      arrow.userData.triple=triple;
       arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
       graph.add(arrow);
       const mid=start.clone().add(end).multiplyScalar(.5);
@@ -146,7 +148,11 @@ export default function OntologyScene3D({nodes,triples,selectedId,onSelect}:Prop
       pointer.x=((event.clientX-rect.left)/rect.width)*2-1;
       pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;
       raycaster.setFromCamera(pointer,camera);
-      const hit=raycaster.intersectObjects(nodeMeshes,false)[0];
+      raycaster.params.Line.threshold=.28;
+      const hits=raycaster.intersectObjects(graph.children,true);
+      const tripleHit=hits.find(hit=>hit.object.userData.triple)?.object.userData.triple as GraphTriple|undefined;
+      if(tripleHit){onSelectTriple(tripleHit);return;}
+      const hit=hits.find(item=>typeof item.object.userData.nodeId==="string");
       const id=hit?.object.userData.nodeId;
       if(typeof id==="string") onSelect(id);
     };
@@ -181,7 +187,7 @@ export default function OntologyScene3D({nodes,triples,selectedId,onSelect}:Prop
       renderer.dispose();renderer.forceContextLoss();
       if(renderer.domElement.parentNode===mount) mount.removeChild(renderer.domElement);
     };
-  },[nodes,triples,selectedId,onSelect]);
+  },[nodes,triples,selectedId,onSelect,onSelectTriple]);
 
   return <div ref={mountRef} className="h-[520px] w-full touch-none overflow-hidden rounded-xl bg-[#030b0a]" />;
 }
