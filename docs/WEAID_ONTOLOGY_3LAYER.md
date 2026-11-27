@@ -49,7 +49,7 @@ WeAid models operational knowledge as a governed graph, not as a dashboard-only 
 
 ## D3.js and Three.js rendering plan
 
-The current branch implements the D3 force-directed graph and three visual layer bands. A genuine Three.js WebGL scene is NOT YET IMPLEMENTED. The repository did not contain Three.js or a pinned lockfile entry, so this change deliberately does not pull runtime code from a public CDN or weaken frozen-lockfile CI. The next rendering increment should add a pinned Three.js dependency and regenerate/commit the pnpm lockfile, then render the same graph contract as 3D objects:
+The current branch implements the D3 force-directed graph and an interactive Three.js WebGL scene. Three.js is pinned in package.json and pnpm-lock.yaml. The 3D scene renders layer planes, nodes, directed edges, predicate labels, and supports drag rotation, wheel zoom, and node selection. It uses only the local bundled package; no public CDN is required.
 
 - Node: sphere/rounded geometry with layer-specific material.
 - Edge: line/tube with predicate label and direction.
