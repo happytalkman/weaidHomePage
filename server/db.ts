@@ -255,10 +255,12 @@ export async function evaluateAutomationPolicy(assetKey: string, playbookId: str
 
 // ─── Durable Job Queue & Human Approval ──────────────────────────
 
-export async function listAutomationJobs() {
+export async function listAutomationJobs(requesterId?: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
-  return db.select().from(automationJobs).orderBy(desc(automationJobs.createdAt)).limit(200);
+  const query = db.select().from(automationJobs);
+  if (requesterId !== undefined) return query.where(eq(automationJobs.requestedBy, requesterId)).orderBy(desc(automationJobs.createdAt)).limit(200);
+  return query.orderBy(desc(automationJobs.createdAt)).limit(200);
 }
 
 export async function getAutomationJobDetail(jobId: string) {
