@@ -416,7 +416,7 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
   const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}._:/-]+/gu, " ").trim();
   const q = normalize(question);
   const stop = new Set(["무엇", "무엇이", "어떤", "알려", "보여", "설명", "관련", "대해", "에서", "으로", "에게", "그리고", "있는", "있나요", "인가요", "어떻게", "왜", "현재", "전체", "구조"]);
-  const terms = q.split(/\\s+/).filter((term) => term.length > 1 && !stop.has(term));
+  const terms = q.split(/\\s+/).map((term) => term.replace(/(에서|으로|에게|까지|부터|은|는|이|가|을|를|의|에|와|과|도|만)$/u, "")).filter((term) => term.length > 1 && !stop.has(term));
   const [assets, snapshot, policies, jobs] = await Promise.all([
     listAutomationAssets(),
     listOntologySnapshot(),
@@ -439,8 +439,9 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     const aliases = predicateAliases[predicate] ?? [predicate.toLocaleLowerCase()];
     return terms.some((term) => aliases.some((alias) => normalize(alias).includes(term) || term.includes(normalize(alias))));
   };
+  const typeAliases: Record<string, string[]> = { HOST: ["서버", "호스트", "host"], APPLICATION: ["애플리케이션", "앱", "application"], SERVICE: ["서비스", "service"], NETWORK_ZONE: ["네트워크", "망", "network"], POLICY: ["정책", "policy"], PLAYBOOK: ["플레이북", "자동화", "playbook"] };
   const matchedConcepts = snapshot.concepts.filter((concept) =>
-    includesTerm(concept.label) || includesTerm(concept.iri) || includesTerm(concept.conceptType)
+    includesTerm(concept.label) || includesTerm(concept.iri) || includesTerm(concept.conceptType) || (typeAliases[concept.conceptType] ?? []).some(includesTerm)
   );
   const selectedConcepts = matchedConcepts.length ? matchedConcepts : snapshot.concepts.slice(0, 40);
   const selectedIris = new Set(selectedConcepts.map((concept) => concept.iri));
@@ -485,6 +486,7 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
       sourceId: `kinetic:${item.assetKey}`,
       targetId: `semantic:${item.conceptIri}`,
     })),
+    ...selectedPolicies.flatMap((policy) => selectedAssets.filter((asset) => policy.enabled && (policy.assetType === "ANY" || policy.assetType === asset.assetType) && (policy.environment === "ANY" || policy.environment === asset.environment)).map((asset) => ({ subject: asset.displayName, predicate: "matchesPolicyScope", object: policy.displayName, layer: "DYNAMIC" as const, sourceId: `kinetic:${asset.assetKey}`, targetId: `dynamic:policy:${policy.policyKey}` })),
     ...selectedJobs.map((item) => ({
       subject: item.assetKey,
       predicate: "hasRequestedAction",
