@@ -91,20 +91,6 @@ export default function AutomationHome(){
   </div>
  </section>
  </div>
- <section id="automation-observability" className="mt-4 scroll-mt-6 rounded-2xl border border-white/10 bg-white/[.025]">
-  <div className="flex items-center justify-between border-b border-white/10 px-5 py-4"><div><h2 className="text-sm font-bold">Observability · Event → Alert → Incident</h2><p className="mt-1 text-[10px] text-white/35">Metric · Log · Alert · Incident 데이터는 실제 수집원에서 들어온 값만 표시합니다.</p></div><span className="text-[10px] text-emerald-300">LIVE DATA ONLY</span></div>
-  <div className="grid gap-4 p-4 xl:grid-cols-4">
-    <div className="rounded-xl border border-white/10 p-4"><div className="text-[9px] text-white/35">METRICS</div><b className="mt-1 block text-2xl">{observabilityMetrics.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">최근 수집 500건</p></div>
-    <div className="rounded-xl border border-white/10 p-4"><div className="text-[9px] text-white/35">LOGS</div><b className="mt-1 block text-2xl">{observabilityLogs.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">최근 수집 500건</p></div>
-    <div className="rounded-xl border border-red-300/20 bg-red-300/[.03] p-4"><div className="text-[9px] text-white/35">OPEN ALERTS</div><b className="mt-1 block text-2xl">{observabilityAlerts.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">Critical/Warn/Info</p></div>
-    <div className="rounded-xl border border-amber-300/20 bg-amber-300/[.03] p-4"><div className="text-[9px] text-white/35">OPEN INCIDENTS</div><b className="mt-1 block text-2xl">{observabilityIncidents.data?.length ?? "—"}</b><p className="mt-1 text-[9px] text-white/35">Root-cause workflow</p></div>
-  </div>
-  <div className="grid gap-4 px-4 pb-4 xl:grid-cols-2">
-    <div className="rounded-xl border border-white/10 p-4"><div className="mb-2 text-[10px] font-bold">최근 Alert</div>{observabilityAlerts.data?.length ? observabilityAlerts.data.slice(0,8).map(a=><div key={a.id} className="border-t border-white/[.06] py-2 text-[10px]"><b>{a.severity}</b> · {a.ruleName}<div className="text-white/35">{a.assetKey} · {a.message}</div></div>) : <div className="text-[10px] text-white/35">수집된 Open Alert가 없습니다.</div>}</div>
-    <div className="rounded-xl border border-white/10 p-4"><div className="mb-2 text-[10px] font-bold">최근 Incident</div>{observabilityIncidents.data?.length ? observabilityIncidents.data.slice(0,8).map(i=><div key={i.id} className="border-t border-white/[.06] py-2 text-[10px]"><b>{i.severity}</b> · {i.title}<div className="text-white/35">{i.status} · {i.rootCause || "Root cause 미확정"}</div></div>) : <div className="text-[10px] text-white/35">수집된 Open Incident가 없습니다.</div>}</div>
-  </div>
-  <div className="mx-4 mb-4 rounded-lg border border-emerald-300/10 bg-emerald-300/[.025] p-3 text-[9px] text-white/45">Ingestion endpoint: <code>/api/observability/hec</code> · Bearer token은 <code>WEAID_HEC_TOKEN</code>으로 보호됩니다. 수집원 연결 전에는 임의의 CPU/메모리/성공률을 생성하지 않습니다.</div>
- </section>
  <section id="automation-security" className="mt-4 scroll-mt-6 rounded-2xl border border-white/10 bg-white/[.025]">
   <div className="flex items-center justify-between border-b border-white/10 px-5 py-4"><div><h2 className="text-sm font-bold">Policy Engine</h2><p className="mt-1 text-[10px] text-white/35">Priority-ordered rules · default deny · preview only</p></div><span className="text-[10px] text-emerald-300">{policies.data?.length ?? "—"} policies</span></div>
   <div className="grid gap-4 p-4 xl:grid-cols-[1fr_1.2fr]">
