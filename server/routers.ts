@@ -3,7 +3,7 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
-import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink } from "./db";
+import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink, resolveOntologyQuestion } from "./db";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -83,6 +83,16 @@ export const appRouter = router({
         }),
     }),
     ontology: router({
+      contextQuery: protectedProcedure
+        .input(z.object({ question: z.string().trim().min(2).max(500) }))
+        .query(async ({ input, ctx }) => {
+          try {
+            return await resolveOntologyQuestion(input.question, ctx.user.id, ctx.user.role === "admin");
+          } catch (error) {
+            console.error("[Ontology] Natural-language context resolution failed:", error);
+            throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "온톨로지 맥락 조회에 실패했습니다. DB 연결과 마이그레이션을 확인해 주세요." });
+          }
+        }),
       snapshot: protectedProcedure.query(async () => {
         try {
           return await listOntologySnapshot();
