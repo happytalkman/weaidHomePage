@@ -1,7 +1,7 @@
 import { eq, desc, asc } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents } from "../drizzle/schema";
+import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -172,17 +172,25 @@ export async function updateAutomationAssetStatus(assetKey: string, status: "DIS
 export async function listOntologySnapshot() {
   const db = await getDb();
   if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
-  const [concepts, relations] = await Promise.all([
+  const [concepts, relations, assetLinks] = await Promise.all([
     db.select().from(ontologyConcepts).orderBy(ontologyConcepts.iri).limit(1000),
     db.select().from(ontologyRelations).orderBy(ontologyRelations.id).limit(5000),
+    db.select().from(automationAssetConceptLinks).orderBy(automationAssetConceptLinks.id).limit(5000),
   ]);
-  return { concepts, relations };
+  return { concepts, relations, assetLinks };
 }
 
 export async function createOntologyConcept(data: InsertOntologyConcept) {
   const db = await getDb();
   if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
   const result = await db.insert(ontologyConcepts).values(data);
+  return { id: Number((result as any)[0]?.insertId) };
+}
+
+export async function createAssetConceptLink(data: { assetKey: string; conceptIri: string; predicate: "INSTANCE_OF" | "LOCATED_IN" | "MANAGED_BY" | "DEPENDS_ON" | "PROVIDES"; createdBy: number }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const result = await db.insert(automationAssetConceptLinks).values(data);
   return { id: Number((result as any)[0]?.insertId) };
 }
 
@@ -225,8 +233,26 @@ export async function evaluateAutomationPolicy(assetKey: string, playbookId: str
   if (!asset) {
     return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ASSET_NOT_FOUND", approvalRequired: false, executionAllowed: false };
   }
+  const ontologyContext = await db.select({
+    predicate: automationAssetConceptLinks.predicate,
+    conceptIri: ontologyConcepts.iri,
+    label: ontologyConcepts.label,
+    conceptType: ontologyConcepts.conceptType,
+  }).from(automationAssetConceptLinks)
+    .innerJoin(ontologyConcepts, eq(automationAssetConceptLinks.conceptIri, ontologyConcepts.iri))
+    .where(eq(automationAssetConceptLinks.assetKey, assetKey));
+
   if (asset.status !== "ACTIVE") {
-    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ASSET_NOT_ACTIVE", approvalRequired: asset.environment === "PROD", executionAllowed: false };
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ASSET_NOT_ACTIVE", approvalRequired: asset.environment === "PROD", executionAllowed: false, ontologyContext };
+  }
+
+  const expectedConceptType = asset.assetType === "NETWORK" ? "NETWORK_ZONE" : asset.assetType === "APPLICATION" ? "APPLICATION" : "HOST";
+  const instanceConcept = ontologyContext.find(link => link.predicate === "INSTANCE_OF");
+  if (!instanceConcept) {
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ONTOLOGY_UNMAPPED", approvalRequired: asset.environment === "PROD", executionAllowed: false, ontologyContext };
+  }
+  if (instanceConcept.conceptType !== expectedConceptType) {
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "ONTOLOGY_TYPE_MISMATCH", approvalRequired: asset.environment === "PROD", executionAllowed: false, ontologyContext };
   }
 
   const policies = await db.select().from(automationPolicies)
@@ -240,7 +266,7 @@ export async function evaluateAutomationPolicy(assetKey: string, playbookId: str
   );
 
   if (!match) {
-    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "NO_MATCHING_POLICY_DEFAULT_DENY", approvalRequired: asset.environment === "PROD", executionAllowed: false };
+    return { decision: "DENY" as const, matchedPolicyKey: null, reason: "NO_MATCHING_POLICY_DEFAULT_DENY", approvalRequired: asset.environment === "PROD", executionAllowed: false, ontologyContext };
   }
 
   return {
@@ -249,6 +275,7 @@ export async function evaluateAutomationPolicy(assetKey: string, playbookId: str
     reason: match.decision === "ALLOW" ? "MATCHED_ALLOW_RULE_PREVIEW_ONLY" : "MATCHED_DENY_RULE",
     approvalRequired: asset.environment === "PROD",
     executionAllowed: false as const,
+    ontologyContext,
   };
 }
 
