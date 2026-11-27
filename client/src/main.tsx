@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
-import App from "./App";
 import { getLoginUrl } from "./const";
 import "./index.css";
 
@@ -57,14 +56,33 @@ if (!rootElement) {
   throw new Error("WeAid root element is missing");
 }
 
-createRoot(rootElement).render(
-  <trpc.Provider client={trpcClient} queryClient={queryClient}>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
-  </trpc.Provider>
-);
+const showBootError = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error);
+  const box = document.getElementById("weaid-boot-message");
+  if (box) {
+    box.textContent = `WeAid 앱 초기화에 실패했습니다: ${message}`;
+    box.style.color = "#fca5a5";
+  }
+  console.error("[WeAid bootstrap error]", error);
+};
 
-requestAnimationFrame(() => {
-  document.getElementById("weaid-boot-fallback")?.remove();
-});
+(async () => {
+  try {
+    const module = await import("./App");
+    const App = module.default;
+
+    createRoot(rootElement).render(
+      <trpc.Provider client={trpcClient} queryClient={queryClient}>
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>
+      </trpc.Provider>
+    );
+
+    requestAnimationFrame(() => {
+      document.getElementById("weaid-boot-fallback")?.remove();
+    });
+  } catch (error) {
+    showBootError(error);
+  }
+})();
