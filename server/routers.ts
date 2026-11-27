@@ -3,7 +3,7 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
-import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy } from "./db";
+import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy } from "./db";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -50,6 +50,19 @@ export const appRouter = router({
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Inventory database is unavailable. Configure DATABASE_URL and apply migrations." });
         }
       }),
+      setStatus: adminProcedure
+        .input(z.object({
+          assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/),
+          status: z.enum(["DISCOVERED", "ACTIVE", "MAINTENANCE", "RETIRED"]),
+        }))
+        .mutation(async ({ input }) => {
+          try {
+            return await updateAutomationAssetStatus(input.assetKey, input.status);
+          } catch (error) {
+            console.error("[Automation] Asset status update failed:", error);
+            throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Asset status could not be updated." });
+          }
+        }),
       register: adminProcedure
         .input(z.object({
           assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/),
