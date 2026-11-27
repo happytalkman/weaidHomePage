@@ -35,6 +35,43 @@ async function startServer() {
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   // OAuth callback under /api/oauth/callback
   registerOAuthRoutes(app);
+
+  // Local OpenJarvis bridge. It never executes infrastructure commands;
+  // it only forwards OpenAI-compatible chat requests to the configured
+  // OpenJarvis instance.
+  app.get("/api/openjarvis/health", async (_req, res) => {
+    const baseUrl = (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\\/$/, "");
+    try {
+      const response = await fetch(baseUrl + "/health", { signal: AbortSignal.timeout(2500) });
+      res.status(response.ok ? 200 : 503).json({ configured: Boolean(process.env.OPENJARVIS_URL), available: response.ok, upstream: baseUrl });
+    } catch {
+      res.status(503).json({ configured: Boolean(process.env.OPENJARVIS_URL), available: false, upstream: baseUrl });
+    }
+  });
+
+  app.post("/api/openjarvis/chat", async (req, res) => {
+    const baseUrl = (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\\/$/, "");
+    const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+    if (!messages.length) return res.status(400).json({ error: "messages is required" });
+    try {
+      const upstream = await fetch(baseUrl + "/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: req.body?.model || process.env.OPENJARVIS_MODEL || "auto",
+          messages,
+          temperature: 0.2,
+          max_tokens: 1200,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      const body = await upstream.text();
+      res.status(upstream.status).type("application/json").send(body);
+    } catch (error) {
+      res.status(502).json({ error: "OpenJarvis upstream unavailable", detail: error instanceof Error ? error.message : "unknown error" });
+    }
+  });
   // tRPC API
   app.use(
     "/api/trpc",
