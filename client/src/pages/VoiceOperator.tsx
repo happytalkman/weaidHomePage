@@ -354,6 +354,7 @@ export default function VoiceOperator() {
             </div>
             <div className="mt-2 text-[9px] text-white/25">브라우저 STT/TTS는 즉시 동작하며, 실제 로컬 AI 추론은 서버에 연결된 OpenJarvis가 담당합니다. 음성 대화는 기본적으로 한 턴씩 듣고 응답 후 다시 듣는 방식입니다.</div>
           </div>
+          </div>
 
           <div className="space-y-5">
             <div className="rounded-2xl border border-white/[.08] bg-white/[.02] p-5">
