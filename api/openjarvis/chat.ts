@@ -14,6 +14,7 @@ const tools = [
   { type: "function", function: { name: "weaid_get_alerts", description: "Read persisted alerts and severity.", parameters: { type: "object", properties: { status: { type: "string" } } } } },
   { type: "function", function: { name: "weaid_get_incidents", description: "Read persisted incidents and root cause state.", parameters: { type: "object", properties: { status: { type: "string" } } } } },
   { type: "function", function: { name: "weaid_get_job_status", description: "Read a persisted automation job and immutable approval events.", parameters: { type: "object", properties: { jobId: { type: "string" } }, required: ["jobId"] } } },
+  { type: "function", function: { name: "weaid_create_action_plan", description: "Create a read-only, evidence-backed incident response plan. Never executes Ansible or changes infrastructure. Base recommendations only on persisted incident, alert, metric, log, ontology, and policy data.", parameters: { type: "object", properties: { incidentKey: { type: "string" }, assetKey: { type: "string" }, playbookId: { type: "string" } } } } },
 ];
 
 export default async function handler(req: any, res: any) {
@@ -61,6 +62,43 @@ export default async function handler(req: any, res: any) {
           else if (call.function?.name === "weaid_get_alerts") toolResult = await listAutomationAlerts(args.status ? String(args.status) as any : undefined);
           else if (call.function?.name === "weaid_get_incidents") toolResult = await listAutomationIncidents(args.status ? String(args.status) as any : undefined);
           else if (call.function?.name === "weaid_get_job_status") toolResult = await getAutomationJobDetail(String(args.jobId || ""));
+          else if (call.function?.name === "weaid_create_action_plan") {
+            const incidents = await listAutomationIncidents("OPEN");
+            const incident = args.incidentKey ? incidents.find(i => i.incidentKey === String(args.incidentKey)) : incidents[0];
+            if (!incident) {
+              toolResult = { status: "NO_INCIDENT", message: "OPEN incident가 없습니다. 실행 계획을 생성하지 않았습니다." };
+            } else {
+              const alerts = await listAutomationAlerts();
+              const incidentAlertKeys = String(incident.alertIds || "").split(",").map(v => v.trim()).filter(Boolean);
+              const relatedAlerts = alerts.filter(a => incidentAlertKeys.includes(String(a.alertKey)) || (args.assetKey && a.assetKey === String(args.assetKey)));
+              const metrics = await listAutomationMetrics(args.assetKey ? String(args.assetKey) : undefined);
+              const logs = await listAutomationLogs(args.assetKey ? String(args.assetKey) : undefined);
+              const assetKey = String(args.assetKey || relatedAlerts[0]?.assetKey || "");
+              const ontology = assetKey ? await resolveOntologyQuestion(`자산 ${assetKey}의 의존 관계와 연결 관계`, ctx.user.id, ctx.user.role === "admin") : null;
+              const policy = assetKey && args.playbookId ? await evaluateAutomationPolicy(assetKey, String(args.playbookId)) : null;
+              const evidence = [
+                incident.rootCause ? { type: "incident_root_cause", value: incident.rootCause } : null,
+                ...relatedAlerts.slice(0, 10).map(a => ({ type: "alert", key: a.alertKey, severity: a.severity, message: a.message, assetKey: a.assetKey })),
+                ...metrics.slice(0, 10).map(m => ({ type: "metric", assetKey: m.assetKey, name: m.metricName, value: m.value, observedAt: m.observedAt })),
+                ...logs.slice(0, 10).map(l => ({ type: "log", assetKey: l.assetKey, level: l.level, message: l.message, observedAt: l.observedAt }))
+              ].filter(Boolean);
+              const steps = [
+                { step: 1, action: "collect_evidence", risk: "LOW", requiresApproval: false, description: "관련 metric/log/alert와 ontology dependency를 재확인합니다." },
+                { step: 2, action: "validate_scope", risk: "LOW", requiresApproval: false, description: asset 및 영향 범위를 확인합니다." },
+                { step: 3, action: "prepare_remediation", risk: "MEDIUM", requiresApproval: true, description: "정책에 등록된 playbook이 있는 경우에만 Dry Run 가능한 복구 계획을 준비합니다." }
+              ];
+              toolResult = {
+                status: "PLAN_ONLY",
+                incident,
+                assetKey: assetKey || null,
+                evidence,
+                ontologyContext: ontology ? { matchedAssets: ontology.matchedAssets, matchedConcepts: ontology.matchedConcepts, triples: ontology.triples } : null,
+                policy,
+                actionPlan: steps,
+                execution: { executed: false, approvalRequired: true, nextStep: "DRY_RUN_AND_HUMAN_APPROVAL" }
+              };
+            }
+          }
           else toolResult = { error: "Unknown WeAid tool" };
         } catch (error) {
           toolResult = { error: error instanceof Error ? error.message : "Tool execution failed" };
