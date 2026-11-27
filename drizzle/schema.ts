@@ -84,6 +84,22 @@ export const ontologyConcepts = mysqlTable("ontology_concepts", {
 export type OntologyConcept = typeof ontologyConcepts.$inferSelect;
 export type InsertOntologyConcept = typeof ontologyConcepts.$inferInsert;
 
+/** Explicit bridge from an inventory asset to a typed ontology concept. */
+export const automationAssetConceptLinks = mysqlTable("automation_asset_concept_links", {
+  id: int("id").autoincrement().primaryKey(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "restrict" }),
+  conceptIri: varchar("conceptIri", { length: 255 }).notNull().references(() => ontologyConcepts.iri, { onDelete: "restrict" }),
+  predicate: mysqlEnum("predicate", ["INSTANCE_OF", "LOCATED_IN", "MANAGED_BY", "DEPENDS_ON", "PROVIDES"]).notNull(),
+  createdBy: int("createdBy").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("automation_asset_concept_link_unique").on(table.assetKey, table.conceptIri, table.predicate),
+  index("automation_asset_concept_asset_idx").on(table.assetKey),
+  index("automation_asset_concept_iri_idx").on(table.conceptIri),
+]);
+export type AutomationAssetConceptLink = typeof automationAssetConceptLinks.$inferSelect;
+export type InsertAutomationAssetConceptLink = typeof automationAssetConceptLinks.$inferInsert;
+
 /** Directed RDF-like subject-predicate-object links between governed concepts. */
 export const ontologyRelations = mysqlTable("ontology_relations", {
   id: int("id").autoincrement().primaryKey(),
