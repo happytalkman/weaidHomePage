@@ -18,6 +18,18 @@ Dashboard metrics and the sample Automation Queue remain demo fixtures and are l
 8. The system records an append-only audit event and job result.
 9. A failed post-check may trigger a separately approved rollback plan.
 
+## Three-layer ontology context engine
+
+The UI provides a natural-language context explorer backed by the authenticated `automation.ontology.contextQuery` endpoint. The resolver normalizes Korean text, extracts domain terms, maps Korean infrastructure synonyms to asset types, and joins persisted TBox concepts, S-P-O relations, asset-to-concept links, policy scopes, and requester-visible job records. It returns a typed graph payload with layer-tagged nodes and triples.
+
+- **Semantic:** ontology concepts, IRIs, types, and directed subject-predicate-object relations.
+- **Kinetic:** registered infrastructure assets and their governed links to Semantic concepts.
+- **Dynamic:** policy scope matches and requester-visible automation jobs/action states. This is contextual visualization only; it does not execute actions.
+- **D3.js:** force-directed 2D graph, layer filters, node/edge selection, and an S-P-O triple explorer.
+- **Three.js:** WebGL 3D layered scene with node selection, pointer rotation, wheel zoom, and WebGL fallback messaging.
+
+The natural-language resolver is deterministic keyword/synonym matching over persisted records, not an LLM or full RDF/OWL reasoner. It does not yet provide SPARQL, inference closure, embeddings, CQ templates, or multilingual semantic parsing. These are explicit next-stage capabilities.
+
 ## Implemented foundation in this branch
 
 - `automation_assets`: asset key, display name, type, environment, network zone, owner, optional trusted-source hostname field, lifecycle status, and metadata. New records start in `DISCOVERED`. Manual registration deliberately does not accept hostnames; a future trusted discovery adapter must populate them.
