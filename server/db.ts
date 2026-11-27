@@ -1,7 +1,7 @@
 import { eq, desc, asc } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks } from "../drizzle/schema";
+import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks, automationMetrics, automationLogs, automationAlerts, automationIncidents, InsertAutomationMetric, InsertAutomationLog, InsertAutomationAlert, InsertAutomationIncident } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -410,6 +410,69 @@ export async function decideAutomationJob(input: {
   });
 }
 
+
+// ─── Observability: metric/log/alert/incident pipeline ─────────────
+export async function ingestAutomationMetrics(rows: InsertAutomationMetric[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  if (!rows.length) return { inserted: 0 };
+  await db.insert(automationMetrics).values(rows.slice(0, 500));
+  return { inserted: Math.min(rows.length, 500) };
+}
+
+export async function ingestAutomationLogs(rows: InsertAutomationLog[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  if (!rows.length) return { inserted: 0 };
+  await db.insert(automationLogs).values(rows.slice(0, 500));
+  return { inserted: Math.min(rows.length, 500) };
+}
+
+export async function listAutomationMetrics(assetKey?: string, metricName?: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationMetrics).orderBy(desc(automationMetrics.observedAt)).limit(500);
+  return rows.filter(r => (!assetKey || r.assetKey === assetKey) && (!metricName || r.metricName === metricName));
+}
+
+export async function listAutomationLogs(assetKey?: string, level?: InsertAutomationLog["level"]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationLogs).orderBy(desc(automationLogs.observedAt)).limit(500);
+  return rows.filter(r => (!assetKey || r.assetKey === assetKey) && (!level || r.level === level));
+}
+
+export async function listAutomationAlerts(status?: InsertAutomationAlert["status"]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationAlerts).orderBy(desc(automationAlerts.observedAt)).limit(500);
+  return rows.filter(r => !status || r.status === status);
+}
+
+export async function listAutomationIncidents(status?: InsertAutomationIncident["status"]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationIncidents).orderBy(desc(automationIncidents.updatedAt)).limit(200);
+  return rows.filter(r => !status || r.status === status);
+}
+
+export async function createAutomationAlert(input: InsertAutomationAlert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await db.select().from(automationAlerts).where(eq(automationAlerts.alertKey, input.alertKey)).limit(1);
+  if (existing.length) return { id: existing[0].id, deduplicated: true };
+  const result = await db.insert(automationAlerts).values(input);
+  return { id: Number((result as any)[0]?.insertId), deduplicated: false };
+}
+
+export async function createAutomationIncident(input: InsertAutomationIncident) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await db.select().from(automationIncidents).where(eq(automationIncidents.incidentKey, input.incidentKey)).limit(1);
+  if (existing.length) return { id: existing[0].id, deduplicated: true };
+  const result = await db.insert(automationIncidents).values(input);
+  return { id: Number((result as any)[0]?.insertId), deduplicated: false };
+}
 
 // ─── Three-layer ontology context resolver ───────────────────────
 export async function resolveOntologyQuestion(question: string, requesterId: number, isAdmin: boolean) {
