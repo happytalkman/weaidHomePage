@@ -32,6 +32,9 @@ type ContextResult = {
     dynamic:{policies:number;jobs:number;description:string};
   };
   explanation: string;
+  competencyQuestions: string[];
+  inferredTriples: Array<{subject:string;predicate:string;object:string;layer:Layer;sourceId:string;targetId:string;inferred:boolean;rule:string}>;
+  inference: {enabled:boolean;rules:string[];maxDepth:number};
 };
 
 const layerMeta: Record<Layer,{label:string;color:string;description:string;icon:typeof BrainCircuit}> = {
@@ -117,6 +120,17 @@ export default function OntologyExplorer() {
           <div className="rounded-lg border border-white/[.07] p-2"><div className="text-[8px] tracking-wider text-white/30">OBJECT</div><div className="mt-1 truncate text-xs text-white/80">{result.parsedSPO.object}</div></div>
         </div>
         <div className="mt-2 text-[9px] text-white/30">후보 Subject: {result.parsedSPO.candidates.subjects.join(" · ")||"—"} · Predicate: {result.parsedSPO.candidates.predicates.join(" · ")||"—"} · Object: {result.parsedSPO.candidates.objects.join(" · ")||"—"}</div>
+      </div>
+      <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_1fr]">
+        <div className="rounded-xl border border-violet-300/10 bg-violet-300/[.025] p-3">
+          <div className="mb-2 flex items-center gap-2 text-[10px] font-bold text-violet-100"><BrainCircuit className="size-3.5"/>COMPETENCY QUESTIONS</div>
+          <div className="space-y-1.5">{result.competencyQuestions.map((cq,i)=><div key={i} className="rounded-lg border border-white/[.06] px-2.5 py-2 text-[9px] text-white/60">{cq}</div>)}</div>
+        </div>
+        <div className="rounded-xl border border-emerald-300/10 bg-emerald-300/[.02] p-3">
+          <div className="mb-2 flex items-center justify-between text-[10px] font-bold text-emerald-100"><span>INFERENCE</span><span className="text-[8px] text-white/35">max depth {result.inference.maxDepth}</span></div>
+          <div className="text-[9px] text-white/40">{result.inference.enabled?"bounded RDF-style reasoning enabled":"reasoning disabled"} · {result.inferredTriples.length} inferred triples</div>
+          {result.inferredTriples.slice(0,5).map((t,i)=><div key={i} className="mt-1.5 grid grid-cols-[1fr_auto_1fr] gap-2 rounded border border-white/[.05] px-2 py-1.5 text-[8px]"><span className="truncate">{t.subject}</span><span className="text-emerald-200">{t.predicate}</span><span className="truncate">{t.object}</span></div>)}
+        </div>
       </div>
       <div className="mt-3 grid gap-3 lg:grid-cols-[1.2fr_.8fr]">
         <div className="rounded-xl border border-white/[.08] p-3"><div className="mb-2 text-[10px] font-bold text-white/65">S-P-O TRIPLE EXPLORER</div>{triples.length?triples.slice(0,12).map((triple,i)=><div key={i} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-white/[.06] py-2 text-[10px]"><span className="truncate text-white/75">{triple.subject}</span><span className="rounded bg-cyan-300/10 px-2 py-1 text-[9px] text-cyan-100">{triple.predicate}</span><span className="truncate text-white/75">{triple.object}</span></div>):<p className="text-[10px] text-white/35">질의와 연결된 S-P-O 관계가 없습니다. 개념과 자산 간 링크를 먼저 등록해 주세요.</p>}</div>
