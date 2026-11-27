@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY,
   type SimulationLinkDatum, type SimulationNodeDatum,
 } from "d3-force";
 import { trpc } from "@/lib/trpc";
+import OntologyScene3D from "@/components/OntologyScene3D";
 import { Search, Network, Layers3, BrainCircuit, Workflow, Box, Info } from "lucide-react";
 
 type Layer = "SEMANTIC" | "KINETIC" | "DYNAMIC";
@@ -40,6 +41,8 @@ export default function OntologyExplorer() {
   const [question,setQuestion]=useState("");
   const [selected,setSelected]=useState<string|null>(null);
   const [selectedTriple,setSelectedTriple]=useState<ContextResult["triples"][number]|null>(null);
+  const [viewMode,setViewMode]=useState<"2D"|"3D">("2D");
+  const handleNodeSelect=useCallback((id:string)=>{setSelected(id);setSelectedTriple(null);},[]);
   const [visible,setVisible]=useState<Record<Layer,boolean>>({SEMANTIC:true,KINETIC:true,DYNAMIC:true});
   const query=trpc.automation.ontology.contextQuery.useQuery({question},{enabled:question.length>1,staleTime:15000});
   const result=query.data as ContextResult|undefined;
@@ -93,21 +96,20 @@ export default function OntologyExplorer() {
     {result&&<div className="px-4 pb-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="text-[10px] text-white/50">질의 의도: <b className="text-cyan-100">{result.questionIntent}</b> · 추출 용어: {result.matchedTerms.join(", ")||"없음"}</div><div className="text-[9px] text-white/35">{nodes.length} Nodes · {triples.length} S-P-O</div></div>
       <div className="overflow-hidden rounded-xl border border-white/10 bg-[#040b0a]">
-        <svg viewBox="0 0 1000 540" role="img" aria-label="Semantic Kinetic Dynamic ontology graph" className="h-auto w-full">
+        <div className="flex justify-end gap-2 border-b border-white/[.07] px-3 py-2"><button onClick={()=>setViewMode("2D")} className={`rounded-md px-3 py-1.5 text-[9px] font-bold ${viewMode==="2D"?"bg-cyan-300/15 text-cyan-100":"text-white/40"}`}>D3 · 2D</button><button onClick={()=>setViewMode("3D")} className={`rounded-md px-3 py-1.5 text-[9px] font-bold ${viewMode==="3D"?"bg-cyan-300/15 text-cyan-100":"text-white/40"}`}>Three.js · 3D</button></div>{viewMode==="2D"?<svg viewBox="0 0 1000 540" role="img" aria-label="Semantic Kinetic Dynamic ontology graph" className="h-auto w-full">
           <defs><pattern id="ontology-grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" fill="none" stroke="#ffffff" strokeOpacity=".045" strokeWidth="1"/></pattern><marker id="ontology-arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#8ba8a0"/></marker></defs>
           <rect width="1000" height="540" fill="url(#ontology-grid)"/>
           {[0,1,2].map((i)=>{const layer=(["SEMANTIC","KINETIC","DYNAMIC"] as Layer[])[i],meta=layerMeta[layer];return <g key={layer}><rect x={i*333+4} y="4" width="325" height="532" rx="14" fill={meta.color} fillOpacity=".025" stroke={meta.color} strokeOpacity=".13" strokeDasharray="4 7"/><text x={i*333+20} y="32" fill={meta.color} fontSize="13" fontWeight="700">{meta.label.toUpperCase()}</text><text x={i*333+20} y="49" fill="#94a3a0" fontSize="9">{meta.description}</text></g>})}
           {triples.map((edge,index)=>{const a=display(edge.sourceId),b=display(edge.targetId);return <g key={index} onClick={()=>{setSelected(null);setSelectedTriple(edge)}} style={{cursor:"pointer"}}><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={layerMeta[edge.layer].color} strokeOpacity=".58" strokeWidth="1.5" markerEnd="url(#ontology-arrow)"/><text x={(a.x+b.x)/2} y={(a.y+b.y)/2-6} textAnchor="middle" fill="#cbd5d1" fontSize="9">{edge.predicate}</text></g>})}
           {nodes.map(node=>{const p=display(node.id),meta=layerMeta[node.layer],active=selected===node.id;return <g key={node.id} onClick={()=>{setSelected(node.id);setSelectedTriple(null)}} style={{cursor:"pointer"}}><circle cx={p.x} cy={p.y} r={active?25:19} fill={meta.color} fillOpacity={active?".35":".16"} stroke={meta.color} strokeWidth={active?3:1.5}/><circle cx={p.x} cy={p.y} r="4" fill={meta.color}/><text x={p.x} y={p.y+34} textAnchor="middle" fill="#e5eeeb" fontSize="11" fontWeight="600">{node.label.length>19?node.label.slice(0,18)+"…":node.label}</text><text x={p.x} y={p.y+47} textAnchor="middle" fill="#91a39d" fontSize="8">{node.kind}</text></g>})}
           {!nodes.length&&<text x="500" y="270" textAnchor="middle" fill="#91a39d" fontSize="14">질의를 실행하면 연결된 온톨로지 노드가 표시됩니다.</text>}
-        </svg>
-      </div>
+        </svg>:<OntologyScene3D nodes={nodes} triples={triples} selectedId={selected} onSelect={handleNodeSelect}/>}</div>
       <div className="mt-3 grid gap-3 lg:grid-cols-[1.2fr_.8fr]">
         <div className="rounded-xl border border-white/[.08] p-3"><div className="mb-2 text-[10px] font-bold text-white/65">S-P-O TRIPLE EXPLORER</div>{triples.length?triples.slice(0,12).map((triple,i)=><div key={i} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-white/[.06] py-2 text-[10px]"><span className="truncate text-white/75">{triple.subject}</span><span className="rounded bg-cyan-300/10 px-2 py-1 text-[9px] text-cyan-100">{triple.predicate}</span><span className="truncate text-white/75">{triple.object}</span></div>):<p className="text-[10px] text-white/35">질의와 연결된 S-P-O 관계가 없습니다. 개념과 자산 간 링크를 먼저 등록해 주세요.</p>}</div>
         <div className="rounded-xl border border-white/[.08] p-3"><div className="mb-2 flex items-center gap-2 text-[10px] font-bold text-white/65"><Info className="size-3"/> SELECTED NODE</div>{selectedTriple?<><div className="text-[9px] font-bold" style={{color:layerMeta[selectedTriple.layer].color}}>{selectedTriple.layer} · EDGE / PREDICATE</div><div className="mt-3 text-xs font-bold text-white/80">{selectedTriple.subject}</div><div className="my-2 inline-flex rounded bg-cyan-300/10 px-2 py-1 text-[10px] text-cyan-100">{selectedTriple.predicate}</div><div className="text-xs font-bold text-white/80">{selectedTriple.object}</div><p className="mt-3 text-[9px] text-white/35">Subject → Predicate → Object</p>:selectedNode?<><div className="text-sm font-bold" style={{color:layerMeta[selectedNode.layer].color}}>{selectedNode.label}</div><div className="mt-1 text-[9px] text-white/40">{selectedNode.layer} · {selectedNode.kind}</div><p className="mt-3 break-words text-[10px] leading-5 text-white/65">{selectedNode.detail}</p>{selectedNode.iri&&<p className="mt-2 break-all font-mono text-[9px] text-white/30">{selectedNode.iri}</p>}</>:<p className="text-[10px] text-white/35">그래프의 노드 또는 엣지를 선택하면 개념과 S-P-O 맥락을 확인할 수 있습니다.</p>}</div>
       </div>
       <p className="mt-3 text-[10px] leading-5 text-white/40">{result.explanation}</p>
-      <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-300/15 bg-amber-300/[.04] p-2 text-[9px] text-amber-100/70"><Info className="size-3 shrink-0"/> Dynamic 계층의 정책·승인·작업은 맥락 정보입니다. 이 그래프는 실행을 시작하지 않으며 승인 상태도 실행 완료를 뜻하지 않습니다. 현재 시각화는 D3 force 기반 2D 계층 그래프이며 Three.js WebGL 렌더러는 다음 단계에서 추가합니다.</div>
+      <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-300/15 bg-amber-300/[.04] p-2 text-[9px] text-amber-100/70"><Info className="size-3 shrink-0"/> Dynamic 계층의 정책·승인·작업은 맥락 정보입니다. 이 그래프는 실행을 시작하지 않으며 승인 상태도 실행 완료를 뜻하지 않습니다. D3 force 기반 2D 그래프와 Three.js WebGL 3D 장면을 전환할 수 있습니다. 3D 장면은 드래그 회전·휠 줌·노드 선택을 지원합니다.</div>
     </div>}
     {!question&&<div className="px-5 pb-5 text-[10px] text-white/35">자연어 질문을 입력하면 서버가 등록된 온톨로지·인벤토리·정책·작업 이력을 조회해 S-P-O 맥락을 구성합니다.</div>}
   </section>;
