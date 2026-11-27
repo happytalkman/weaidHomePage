@@ -1,6 +1,7 @@
 import { eq, desc, asc } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy } from "../drizzle/schema";
+import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -249,4 +250,131 @@ export async function evaluateAutomationPolicy(assetKey: string, playbookId: str
     approvalRequired: asset.environment === "PROD",
     executionAllowed: false as const,
   };
+}
+
+
+// ─── Durable Job Queue & Human Approval ──────────────────────────
+
+export async function listAutomationJobs() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  return db.select().from(automationJobs).orderBy(desc(automationJobs.createdAt)).limit(200);
+}
+
+export async function getAutomationJobDetail(jobId: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+  const [jobs, approvals, events] = await Promise.all([
+    db.select().from(automationJobs).where(eq(automationJobs.jobId, jobId)).limit(1),
+    db.select().from(automationJobApprovals).where(eq(automationJobApprovals.jobId, jobId)).limit(10),
+    db.select().from(automationJobEvents).where(eq(automationJobEvents.jobId, jobId)).orderBy(asc(automationJobEvents.id)).limit(500),
+  ]);
+  if (!jobs.length) return null;
+  return { job: jobs[0], approvals, events };
+}
+
+export async function createAutomationJob(input: {
+  title: string;
+  assetKey: string;
+  playbookId: string;
+  requestedBy: number;
+  policyDecision: "ALLOW" | "DENY";
+  policyReason: string;
+  idempotencyKey: string;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+
+  const existing = await db.select().from(automationJobs).where(eq(automationJobs.idempotencyKey, input.idempotencyKey)).limit(1);
+  if (existing.length) return { jobId: existing[0].jobId, status: existing[0].status, idempotent: true };
+
+  const jobId = randomUUID();
+  const status = input.policyDecision === "ALLOW" ? "AWAITING_APPROVAL" as const : "REJECTED" as const;
+  const approvalExpiresAt = status === "AWAITING_APPROVAL" ? new Date(Date.now() + 24 * 60 * 60 * 1000) : null;
+  const planJson = JSON.stringify({
+    schemaVersion: 1,
+    title: input.title,
+    assetKey: input.assetKey,
+    playbookId: input.playbookId,
+    requestedBy: input.requestedBy,
+    policyDecision: input.policyDecision,
+    policyReason: input.policyReason,
+    executionAllowed: false,
+  });
+  const planHash = createHash("sha256").update(planJson).digest("hex");
+
+  await db.transaction(async (tx) => {
+    await tx.insert(automationJobs).values({
+      jobId,
+      title: input.title,
+      assetKey: input.assetKey,
+      playbookId: input.playbookId,
+      requestedBy: input.requestedBy,
+      status,
+      policyDecision: input.policyDecision,
+      policyReason: input.policyReason,
+      planHash,
+      planJson,
+      idempotencyKey: input.idempotencyKey,
+      approvalExpiresAt,
+    });
+    await tx.insert(automationJobEvents).values({
+      jobId,
+      actorId: input.requestedBy,
+      eventType: "REQUEST_CREATED",
+      fromState: null,
+      toState: status,
+      detail: JSON.stringify({ policyDecision: input.policyDecision, policyReason: input.policyReason, planHash }),
+    });
+  });
+  return { jobId, status, idempotent: false };
+}
+
+export async function decideAutomationJob(input: {
+  jobId: string;
+  approverId: number;
+  decision: "APPROVE" | "REJECT";
+  comment?: string;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available: configure DATABASE_URL and apply migrations");
+
+  return db.transaction(async (tx) => {
+    const rows = await tx.select().from(automationJobs).where(eq(automationJobs.jobId, input.jobId)).limit(1).for("update");
+    const job = rows[0];
+    if (!job) throw new Error("JOB_NOT_FOUND");
+    if (job.status !== "AWAITING_APPROVAL") throw new Error("JOB_NOT_AWAITING_APPROVAL");
+    if (job.requestedBy === input.approverId) throw new Error("SEPARATION_OF_DUTIES_VIOLATION");
+    if (job.policyDecision !== "ALLOW") throw new Error("POLICY_DENIED");
+    if (job.approvalExpiresAt && job.approvalExpiresAt.getTime() <= Date.now()) {
+      await tx.update(automationJobs).set({ status: "EXPIRED" }).where(eq(automationJobs.jobId, input.jobId));
+      await tx.insert(automationJobEvents).values({
+        jobId: input.jobId,
+        actorId: null,
+        eventType: "APPROVAL_EXPIRED",
+        fromState: "AWAITING_APPROVAL",
+        toState: "EXPIRED",
+        detail: "Approval window expired before a decision was recorded.",
+      });
+      return { jobId: input.jobId, status: "EXPIRED" as const };
+    }
+
+    const nextState = input.decision === "APPROVE" ? "APPROVED" as const : "REJECTED" as const;
+    await tx.insert(automationJobApprovals).values({
+      jobId: input.jobId,
+      approverId: input.approverId,
+      decision: input.decision,
+      comment: input.comment ?? null,
+    });
+    await tx.update(automationJobs).set({ status: nextState }).where(eq(automationJobs.jobId, input.jobId));
+    await tx.insert(automationJobEvents).values({
+      jobId: input.jobId,
+      actorId: input.approverId,
+      eventType: input.decision === "APPROVE" ? "APPROVAL_GRANTED" : "APPROVAL_REJECTED",
+      fromState: "AWAITING_APPROVAL",
+      toState: nextState,
+      detail: JSON.stringify({ decision: input.decision, comment: input.comment ?? null, planHash: job.planHash }),
+    });
+    return { jobId: input.jobId, status: nextState };
+  });
 }
