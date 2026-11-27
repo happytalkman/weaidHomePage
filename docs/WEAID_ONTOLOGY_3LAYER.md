@@ -55,7 +55,7 @@ The current branch implements the D3 force-directed graph and an interactive Thr
 - Edge: line/tube with predicate label and direction.
 - Link: stable endpoint reference plus source/provenance metadata.
 - Layer: three spatial planes (Semantic / Kinetic / Dynamic), with camera orbit, zoom, selection, and focus.
-- Interaction: click node/edge, inspect S-P-O, expand neighbors, and switch between 2D D3 and 3D Three.js views.
+- Interaction: click node/edge, inspect S-P-O, and switch between 2D D3 and 3D Three.js views.
 
 ## Security and governance
 
