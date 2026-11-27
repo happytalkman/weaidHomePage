@@ -45,13 +45,18 @@ export default function VoiceOperator() {
   const [inputText, setInputText] = useState("");
   const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
   const [lastAction, setLastAction] = useState<ActionPlan | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<ActionPlan | null>(null);
   const recognitionRef = useRef<any>(null);
   const stopRequestedRef = useRef(false);
+  const continuousRef = useRef(false);
+  const stateRef = useRef<VoiceState>("IDLE");
   const messagesRef = useRef<Message[]>([]);
   const dryRun = trpc.automation.dryRun.useMutation();
   const requestJob = trpc.automation.jobs.request.useMutation();
 
   useEffect(() => { messagesRef.current = messages; }, [messages]);
+  useEffect(() => { continuousRef.current = continuous; }, [continuous]);
+  useEffect(() => { stateRef.current = state; }, [state]);
 
   const speechSupported = useMemo(() => Boolean(window.SpeechRecognition || window.webkitSpeechRecognition), []);
 
@@ -70,7 +75,7 @@ export default function VoiceOperator() {
     utterance.onstart = () => setState("SPEAKING");
     utterance.onend = () => {
       setState("IDLE");
-      if (continuous && !stopRequestedRef.current) window.setTimeout(startListening, 180);
+      if (continuousRef.current && !stopRequestedRef.current) window.setTimeout(startListening, 180);
     };
     utterance.onerror = () => {
       setState("IDLE");
@@ -161,6 +166,7 @@ export default function VoiceOperator() {
       setMessages(prev => [...prev, { role: "assistant", content: answer, createdAt: Date.now() }]);
 
       if (action?.intent === "ANSIBLE_PREVIEW") {
+        setPendingApproval(null);
         if (!action.target || !action.playbook) {
           const clarification = "대상 서버와 플레이북을 정확히 확인할 수 없습니다. 대상 자산 키와 플레이북을 말씀해 주세요.";
           setMessages(prev => [...prev, { role: "assistant", content: clarification, createdAt: Date.now() }]);
@@ -176,8 +182,11 @@ export default function VoiceOperator() {
           const policy = preview.policy;
           const policyText = `미리보기 결과입니다. 대상 ${action.target}, 플레이북 ${action.playbook}. 정책은 ${policy.decision === "ALLOW" ? "허용" : "거부"}이며, 현재 시스템에서는 실제 실행을 시작하지 않습니다. 승인 후 격리된 실행기가 연결되는 구조입니다.`;
           setMessages(prev => [...prev, { role: "assistant", content: policyText, createdAt: Date.now() }]);
-          if (policy.decision === "ALLOW") setMessages(prev => [...prev, { role: "assistant", content: "정책상 승인 요청을 만들 수 있습니다. 다음 단계에서 승인 요청을 생성합니다.", createdAt: Date.now() }]);
-          if (policy.decision === "ALLOW" && /승인 요청|요청 생성|진행해|승인해/u.test(normalized)) await requestApproval(action, normalized);
+          if (policy.decision === "ALLOW") {
+            setPendingApproval(action);
+            setMessages(prev => [...prev, { role: "assistant", content: "정책상 승인 요청을 만들 수 있습니다. “승인 요청을 만들어 줘”라고 말씀하시거나 아래 버튼을 누르시면 됩니다.", createdAt: Date.now() }]);
+            if (/승인 요청|요청 생성|진행해|승인해/u.test(normalized)) { await requestApproval(action, normalized); setPendingApproval(null); }
+          } else { setPendingApproval(null); }
           speak(policyText);
         } catch (e) {
           const msg = e instanceof Error ? e.message : "정책 평가에 실패했습니다.";
@@ -222,6 +231,7 @@ export default function VoiceOperator() {
   }, []);
 
   const startListening = () => {
+    if (recognitionRef.current) return;
     if (!speechSupported) {
       setError("이 브라우저는 Web Speech Recognition을 지원하지 않습니다. Chrome 또는 Safari의 음성 입력을 사용해 주세요.");
       return;
@@ -252,12 +262,12 @@ export default function VoiceOperator() {
         setState("ERROR");
       } else {
         setState("IDLE");
-        if (continuous && !stopRequestedRef.current) window.setTimeout(startListening, 250);
+        if (continuousRef.current && !stopRequestedRef.current) window.setTimeout(startListening, 250);
       }
     };
     recognition.onend = () => {
       recognitionRef.current = null;
-      if (state === "LISTENING") setState("IDLE");
+      if (stateRef.current === "LISTENING") setState("IDLE");
     };
     recognitionRef.current = recognition;
     recognition.start();
@@ -266,6 +276,7 @@ export default function VoiceOperator() {
   const stopListening = () => {
     stopRequestedRef.current = true;
     setContinuous(false);
+    continuousRef.current = false;
     recognitionRef.current?.stop();
     recognitionRef.current = null;
     window.speechSynthesis?.cancel();
@@ -278,6 +289,7 @@ export default function VoiceOperator() {
       return;
     }
     setContinuous(true);
+    continuousRef.current = true;
     startListening();
   };
 
@@ -339,6 +351,11 @@ export default function VoiceOperator() {
                 </button>
               ))}
             </div>
+            {pendingApproval && <div className="mt-3 rounded-xl border border-amber-300/25 bg-amber-300/[.05] p-3 text-[10px]">
+              <div className="font-bold text-amber-100">승인 대기</div>
+              <div className="mt-2 text-white/55">{pendingApproval.title || "인프라 작업"} · {pendingApproval.target} · {pendingApproval.playbook}</div>
+              <button onClick={() => { const action = pendingApproval; setPendingApproval(null); void requestApproval(action, action.title || "음성 운영 요청"); }} className="mt-3 rounded-full border border-amber-300/30 bg-amber-300/10 px-4 py-2 text-[10px] font-bold text-amber-100 hover:bg-amber-300/20">승인 요청 생성</button>
+            </div>}
             {lastAction && <div className="mt-3 rounded-xl border border-violet-300/15 bg-violet-300/[.035] p-3 text-[10px]">
               <div className="font-bold text-violet-100">Action Plan</div>
               <div className="mt-2 grid gap-1 text-white/50">
