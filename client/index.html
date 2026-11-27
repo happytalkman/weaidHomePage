@@ -52,6 +52,19 @@
         console.error('[WeAid boot rejection]', event.reason);
       });
     </script>
+    <script>
+      window.addEventListener("vite:preloadError", function (event) {
+        event.preventDefault();
+        var box = document.getElementById("weaid-boot-message");
+        if (box) {
+          box.textContent = "WeAid 최신 화면을 불러오지 못했습니다. 새 버전으로 다시 연결합니다…";
+          box.style.color = "#fbbf24";
+        }
+        setTimeout(function () {
+          window.location.reload();
+        }, 700);
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <script
       defer
