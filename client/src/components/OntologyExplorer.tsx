@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY,
   type SimulationLinkDatum, type SimulationNodeDatum,
@@ -70,7 +70,7 @@ export default function OntologyExplorer() {
     return ()=>{simulation.stop();};
   },[nodes,triples]);
 
-  const submit=(event:React.FormEvent)=>{event.preventDefault();setSelected(null);setQuestion(draft.trim());};
+  const submit=(event:FormEvent)=>{event.preventDefault();setSelected(null);setQuestion(draft.trim());};
   const display=(id:string)=>positions[id]??{x:500,y:270};
   const toggle=(layer:Layer)=>setVisible(prev=>({...prev,[layer]:!prev[layer]}));
 
