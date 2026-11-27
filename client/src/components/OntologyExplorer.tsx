@@ -55,7 +55,7 @@ export default function OntologyExplorer() {
   const query=trpc.automation.ontology.contextQuery.useQuery({question},{enabled:question.length>1,staleTime:15000});
   const result=query.data as ContextResult|undefined;
   const nodes=useMemo(()=>result?.nodes.filter(n=>visible[n.layer])??[],[result,visible]);
-  const triples=useMemo(()=>result?.triples.filter(t=>visible[t.layer]&&nodes.some(n=>n.id===t.sourceId)&&nodes.some(n=>n.id===t.targetId))??[],[result,visible,nodes]);
+  const triples=useMemo(()=>{if(!result)return [];const all=[...result.triples,...result.inferredTriples];return all.filter(t=>visible[t.layer]&&nodes.some(n=>n.id===t.sourceId)&&nodes.some(n=>n.id===t.targetId));},[result,visible,nodes]);
   const [positions,setPositions]=useState<Record<string,{x:number;y:number}>>({});
   const nodeById=useMemo(()=>new Map(nodes.map(n=>[n.id,n])),[nodes]);
   const selectedNode=selected?nodeById.get(selected):undefined;
