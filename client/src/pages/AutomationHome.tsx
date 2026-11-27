@@ -27,6 +27,8 @@ export default function AutomationHome(){
  const [active,setActive]=useState("overview"); const [notice,setNotice]=useState<string|null>(null);
  const dashboard=trpc.automation.dashboard.useQuery();
  const currentUser=trpc.auth.me.useQuery();
+ const inventory=trpc.automation.inventory.list.useQuery(undefined,{enabled:Boolean(currentUser.data)});
+ const ontology=trpc.automation.ontology.snapshot.useQuery(undefined,{enabled:Boolean(currentUser.data)});
  const dryRun=trpc.automation.dryRun.useMutation({onSuccess:(plan)=>toast(`미리보기 생성: ${plan.id} · 실제 실행 안 함`),onError:(error)=>toast(error.message || "미리보기 생성에 실패했습니다.")});
  const metrics=dashboard.data?.metrics;
  const jobs=dashboard.data?.jobs ?? [];
@@ -40,6 +42,29 @@ export default function AutomationHome(){
  <div className="mt-4 grid gap-4 xl:grid-cols-[1.45fr_.85fr]"><section className="rounded-2xl border border-white/10 bg-white/[.025] p-4"><div className="mb-4 flex justify-between"><div><h2 className="text-sm font-bold">WeAid Automation Topology</h2><p className="mt-1 text-[10px] text-white/35">{menu.find(x=>x[0]===active)?.[3]}</p></div><span className="text-[9px] text-amber-300">● DEMO DATA</span></div><Topology/></section>
  <section className="rounded-2xl border border-white/10 bg-white/[.025]"><div className="border-b border-white/10 px-5 py-4"><h2 className="text-sm font-bold">Automation Queue</h2><span className="text-[9px] text-amber-300">샘플 데이터</span></div><div className="space-y-2 p-4">{jobs.map(job=><div key={job.id} className="rounded-xl border border-white/10 p-3"><div className="flex justify-between text-[8px] text-white/45"><span>{job.state}</span><b className="text-emerald-300">{job.progress ? `${job.progress}%` : job.state === "APPROVAL" ? "승인" : job.state === "SUCCESS" ? "PASS" : "SAFE"}</b></div><p className="mt-2 text-xs">{job.title}</p><p className="mt-1 text-[9px] text-white/35">{job.target}</p></div>)}</div></section></div>
  <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/[.06] px-4 py-3 text-[11px] leading-5 text-amber-100/80">현재 대시보드의 서버 수·성공률·작업 목록은 데모 데이터입니다. Dry Run은 미리보기만 생성하며 실제 Ansible 명령을 실행하지 않습니다.</div>
+ <div className="mt-4 grid gap-4 xl:grid-cols-2">
+ <section className="rounded-2xl border border-white/10 bg-white/[.025]">
+  <div className="flex items-center justify-between border-b border-white/10 px-5 py-4"><div><h2 className="text-sm font-bold">Infrastructure Inventory</h2><p className="mt-1 text-[10px] text-white/35">DB-backed asset registry · execution allowlist 아님</p></div><span className="text-[10px] text-emerald-300">{inventory.data?.length ?? "—"} assets</span></div>
+  <div className="p-4">
+   {!currentUser.data && <p className="text-xs text-white/40">로그인하면 등록된 인프라 자산을 조회할 수 있습니다.</p>}
+   {inventory.isLoading && <p className="text-xs text-white/40">Inventory 조회 중...</p>}
+   {inventory.isError && <p className="text-xs text-amber-200">Inventory DB 미연결 또는 마이그레이션 미적용. DATABASE_URL 및 DB migration을 확인해 주세요.</p>}
+   {inventory.data?.length===0 && <p className="text-xs text-white/40">등록된 자산이 없습니다. 관리자 API로 자산을 등록할 수 있습니다.</p>}
+   {Boolean(inventory.data?.length) && <div className="overflow-x-auto"><table className="w-full text-left text-[10px]"><thead className="text-white/35"><tr><th className="pb-2">Asset</th><th className="pb-2">Type / Env</th><th className="pb-2">Zone</th><th className="pb-2">Status</th></tr></thead><tbody>{inventory.data?.slice(0,8).map(asset=><tr key={asset.id} className="border-t border-white/[.06]"><td className="py-2 pr-2"><b>{asset.displayName}</b><div className="text-white/35">{asset.assetKey}</div></td><td className="py-2 pr-2">{asset.assetType}<div className="text-white/35">{asset.environment}</div></td><td className="py-2 pr-2">{asset.networkZone}</td><td className="py-2">{asset.status}</td></tr>)}</tbody></table></div>}
+  </div>
+ </section>
+ <section className="rounded-2xl border border-white/10 bg-white/[.025]">
+  <div className="flex items-center justify-between border-b border-white/10 px-5 py-4"><div><h2 className="text-sm font-bold">Ontology Graph Registry</h2><p className="mt-1 text-[10px] text-white/35">TBox concepts · directed S-P-O relations</p></div><span className="text-[10px] text-emerald-300">{ontology.data?.concepts.length ?? "—"} concepts</span></div>
+  <div className="p-4">
+   {!currentUser.data && <p className="text-xs text-white/40">로그인하면 온톨로지 개념과 관계를 조회할 수 있습니다.</p>}
+   {ontology.isLoading && <p className="text-xs text-white/40">Ontology 조회 중...</p>}
+   {ontology.isError && <p className="text-xs text-amber-200">Ontology DB 미연결 또는 마이그레이션 미적용. DATABASE_URL 및 DB migration을 확인해 주세요.</p>}
+   {ontology.data?.concepts.length===0 && <p className="text-xs text-white/40">등록된 개념이 없습니다. 관리자 API로 TBox 개념을 등록할 수 있습니다.</p>}
+   {Boolean(ontology.data?.concepts.length) && <div className="space-y-2">{ontology.data?.concepts.slice(0,6).map(concept=><div key={concept.id} className="flex items-center justify-between rounded-lg border border-white/[.07] px-3 py-2"><div><b className="text-xs">{concept.label}</b><div className="max-w-[230px] truncate text-[9px] text-white/35">{concept.iri}</div></div><span className="rounded bg-emerald-300/10 px-2 py-1 text-[9px] text-emerald-200">{concept.conceptType}</span></div>)}</div>}
+   {Boolean(ontology.data?.relations.length) && <div className="mt-3 border-t border-white/[.07] pt-3"><div className="mb-2 text-[9px] font-bold text-white/40">RELATION TRIPLES</div>{ontology.data?.relations.slice(0,5).map(relation=><div key={relation.id} className="mb-1 truncate font-mono text-[9px] text-white/55">{relation.subjectIri.split("/").pop()} —<span className="text-emerald-300"> {relation.predicate} </span>→ {relation.objectIri.split("/").pop()}</div>)}</div>}
+  </div>
+ </section>
+ </div>
  <section className="mt-4 rounded-2xl border border-white/10 bg-white/[.025]"><div className="flex justify-between border-b border-white/10 px-5 py-4"><div className="flex items-center gap-2"><Terminal className="size-4 text-emerald-300"/><h2 className="text-sm font-bold">Execution Console</h2></div><span className="text-[9px] text-amber-300">예시 로그 · 실제 실행 안 함</span></div><div className="p-5"><div className="overflow-auto rounded-xl border border-emerald-300/10 bg-[#030908] p-4 font-mono text-[10px] leading-7 text-emerald-100/60"><span className="text-amber-300">[ILLUSTRATIVE OUTPUT — NOT A LIVE SESSION]</span><br/>request: Firewall policy sync<br/>inventory: <span className="text-amber-300">NOT CONNECTED</span><br/>policy evaluation: <span className="text-amber-300">NOT RUN</span><br/>ansible executor: <span className="text-amber-300">NOT CONFIGURED</span><br/>result: <span className="text-amber-300">PREVIEW ONLY · NO HOST CONTACT</span></div>
  <div className="mt-4 grid gap-2 md:grid-cols-3">{[["AI Agent","자연어 운영 요청을 정책과 실행계획으로 변환",Sparkles],["Ontology","Server · App · Network · Policy 관계를 실행 맥락으로 연결",Database],["Ansible","Playbook 실행·검증·Rollback을 자동화",Cpu]].map(([t,d,I])=><button key={t as string} onClick={()=>toast(`${t} 모듈을 선택했습니다.`)} className="rounded-xl border border-white/10 bg-black/10 p-4 text-left hover:border-emerald-300/20"><I className="size-5 text-emerald-300"/><b className="mt-2 block text-xs">{t as string}</b><p className="mt-1 text-[10px] text-white/35">{d as string}</p></button>)}</div></div></section>
  <footer className="flex justify-between py-8 text-[9px] text-white/25"><span>WEAID · SOVEREIGN IT AUTOMATION</span><span>Private Network · Policy · Audit · Rollback</span></footer>
