@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY,
+  forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY,
   type SimulationLinkDatum, type SimulationNodeDatum,
 } from "d3-force";
 import { trpc } from "@/lib/trpc";
@@ -62,7 +62,6 @@ export default function OntologyExplorer() {
       .force("x",forceX<GraphNode>(d=>xByLayer[d.layer]).strength(.16))
       .force("y",forceY<GraphNode>(height/2).strength(.035))
       .force("collide",forceCollide<GraphNode>(42))
-      .force("center",forceCenter(width/2,height/2).strength(.018))
       .on("tick",()=>{
         const next:Record<string,{x:number;y:number}>={};
         for(const node of simNodes) next[node.id]={x:Math.max(55,Math.min(width-55,node.x??width/2)),y:Math.max(55,Math.min(height-55,node.y??height/2))};
