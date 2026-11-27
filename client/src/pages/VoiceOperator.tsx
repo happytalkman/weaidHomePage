@@ -1,0 +1,282 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Mic, MicOff, Volume2, Square, ShieldCheck, Server, Network, Workflow, Activity } from "lucide-react";
+import { trpc } from "@/lib/trpc";
+
+type VoiceState = "IDLE" | "LISTENING" | "THINKING" | "SPEAKING" | "ERROR";
+type Message = { role: "user" | "assistant"; content: string; createdAt: number };
+type ActionPlan = {
+  intent: "ANSWER" | "ANSIBLE_PREVIEW" | "UNKNOWN";
+  target?: string;
+  playbook?: string;
+  title?: string;
+  parameters?: Record<string, string>;
+  requiresApproval?: boolean;
+};
+
+declare global {
+  interface Window {
+    SpeechRecognition?: any;
+    webkitSpeechRecognition?: any;
+  }
+}
+
+const OPENJARVIS_SYSTEM = `You are WeAid Voice Operator, a Korean infrastructure operations copilot.
+The user speaks natural language. Understand the request semantically, but never execute an Ansible command yourself.
+You must separate conversation from infrastructure action.
+
+When an infrastructure operation is requested, return a concise Korean answer and append a JSON block exactly like:
+<WEAID_ACTION>{"intent":"ANSIBLE_PREVIEW","target":"WEB-PROD-01","playbook":"site.yml","title":"웹 서버 상태 점검","parameters":{"check":"status"},"requiresApproval":true}</WEAID_ACTION>
+
+Rules:
+- target must be an uppercase WeAid inventory asset key when one is explicitly identifiable.
+- playbook must be a repository playbook identifier, never a filesystem path or shell command.
+- If target/playbook are unclear, use intent UNKNOWN and ask one short clarification.
+- Never claim that an operation was executed.
+- For ordinary questions, use intent ANSWER and omit the action block.
+- Default infrastructure action mode is preview + policy evaluation + human approval.`;
+
+export default function VoiceOperator() {
+  const [state, setState] = useState<VoiceState>("IDLE");
+  const [continuous, setContinuous] = useState(false);
+  const [transcript, setTranscript] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [error, setError] = useState("");
+  const [jarvisUrl, setJarvisUrl] = useState("configured via server");
+  const recognitionRef = useRef<any>(null);
+  const stopRequestedRef = useRef(false);
+  const messagesRef = useRef<Message[]>([]);
+  const dryRun = trpc.automation.dryRun.useMutation();
+
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
+
+  const speechSupported = useMemo(() => Boolean(window.SpeechRecognition || window.webkitSpeechRecognition), []);
+
+  const speak = (text: string) => {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "ko-KR";
+    utterance.rate = 0.98;
+    utterance.pitch = 1;
+    utterance.onstart = () => setState("SPEAKING");
+    utterance.onend = () => {
+      setState("IDLE");
+      if (continuous && !stopRequestedRef.current) window.setTimeout(startListening, 180);
+    };
+    utterance.onerror = () => {
+      setState("IDLE");
+      if (continuous && !stopRequestedRef.current) window.setTimeout(startListening, 180);
+    };
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const parseAction = (text: string): ActionPlan | null => {
+    const match = text.match(/<WEAID_ACTION>([\\s\\S]*?)<\\/WEAID_ACTION>/);
+    if (!match) return null;
+    try { return JSON.parse(match[1]) as ActionPlan; } catch { return null; }
+  };
+
+  const cleanAssistantText = (text: string) =>
+    text.replace(/<WEAID_ACTION>[\\s\\S]*?<\\/WEAID_ACTION>/g, "").trim();
+
+  const callOpenJarvis = async (userText: string) => {
+    const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, content: m.content }));
+    const response = await fetch("/api/openjarvis/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [
+          { role: "system", content: OPENJARVIS_SYSTEM },
+          ...history,
+          { role: "user", content: userText },
+        ],
+      }),
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(detail || "OpenJarvis 연결에 실패했습니다.");
+    }
+    const data = await response.json();
+    return String(data?.choices?.[0]?.message?.content ?? data?.content ?? "");
+  };
+
+  const handleUserText = async (text: string) => {
+    const normalized = text.trim();
+    if (!normalized) return;
+    setTranscript(normalized);
+    setMessages(prev => [...prev, { role: "user", content: normalized, createdAt: Date.now() }]);
+    setState("THINKING");
+    setError("");
+    try {
+      const raw = await callOpenJarvis(normalized);
+      const action = parseAction(raw);
+      const answer = cleanAssistantText(raw) || "요청을 분석했습니다.";
+      setMessages(prev => [...prev, { role: "assistant", content: answer, createdAt: Date.now() }]);
+
+      if (action?.intent === "ANSIBLE_PREVIEW") {
+        if (!action.target || !action.playbook) {
+          const clarification = "대상 서버와 플레이북을 정확히 확인할 수 없습니다. 대상 자산 키와 플레이북을 말씀해 주세요.";
+          setMessages(prev => [...prev, { role: "assistant", content: clarification, createdAt: Date.now() }]);
+          speak(clarification);
+          return;
+        }
+        try {
+          const preview = await dryRun.mutateAsync({
+            title: action.title || normalized,
+            target: action.target,
+            playbook: action.playbook,
+          });
+          const policy = preview.policy;
+          const policyText = `미리보기 결과입니다. 대상 ${action.target}, 플레이북 ${action.playbook}. 정책은 ${policy.decision === "ALLOW" ? "허용" : "거부"}이며, 현재 시스템에서는 실제 실행을 시작하지 않습니다. 승인 후 격리된 실행기가 연결되는 구조입니다.`;
+          setMessages(prev => [...prev, { role: "assistant", content: policyText, createdAt: Date.now() }]);
+          speak(policyText);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : "정책 평가에 실패했습니다.";
+          setMessages(prev => [...prev, { role: "assistant", content: `요청은 이해했지만 정책 미리보기를 수행하지 못했습니다. ${msg}`, createdAt: Date.now() }]);
+          speak("요청은 이해했지만 정책 미리보기를 수행하지 못했습니다.");
+        }
+      } else {
+        speak(answer);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "음성 운영 엔진 오류";
+      setError(msg);
+      setState("ERROR");
+      speak("운영 엔진에 연결할 수 없습니다.");
+    }
+  };
+
+  const startListening = () => {
+    if (!speechSupported) {
+      setError("이 브라우저는 Web Speech Recognition을 지원하지 않습니다. Chrome 또는 Safari의 음성 입력을 사용해 주세요.");
+      return;
+    }
+    window.speechSynthesis?.cancel();
+    stopRequestedRef.current = false;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new Recognition();
+    recognition.lang = "ko-KR";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => { setState("LISTENING"); setError(""); };
+    recognition.onresult = (event: any) => {
+      let finalText = "";
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const text = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalText += text;
+        else interim += text;
+      }
+      setTranscript(finalText || interim);
+      if (finalText) void handleUserText(finalText);
+    };
+    recognition.onerror = (event: any) => {
+      if (event.error !== "aborted" && event.error !== "no-speech") {
+        setError(`음성 입력 오류: ${event.error}`);
+        setState("ERROR");
+      } else {
+        setState("IDLE");
+        if (continuous && !stopRequestedRef.current) window.setTimeout(startListening, 250);
+      }
+    };
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      if (state === "LISTENING") setState("IDLE");
+    };
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  const stopListening = () => {
+    stopRequestedRef.current = true;
+    setContinuous(false);
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    window.speechSynthesis?.cancel();
+    setState("IDLE");
+  };
+
+  const toggleVoice = () => {
+    if (state === "LISTENING" || state === "SPEAKING" || state === "THINKING") {
+      stopListening();
+      return;
+    }
+    setContinuous(true);
+    startListening();
+  };
+
+  return (
+    <main className="min-h-screen bg-[#030807] text-white">
+      <div className="mx-auto max-w-6xl px-5 py-10 md:px-8">
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="mb-2 text-[10px] font-bold tracking-[0.28em] text-cyan-300/70">WEAID · VOICE OPERATIONS CONTROL PLANE</div>
+            <h1 className="text-3xl font-bold md:text-5xl">말로 지시하고, 온톨로지로 이해하고, 정책으로 통제합니다.</h1>
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-white/50">OpenJarvis를 자연어 추론 계층으로 연결하고, WeAid의 Semantic–Kinetic–Dynamic 맥락과 정책 엔진을 거쳐 Ansible 요청을 실행 전 미리보기로 변환합니다.</p>
+          </div>
+          <div className="rounded-xl border border-emerald-300/15 bg-emerald-300/[.04] px-4 py-3 text-xs text-emerald-100">
+            <div className="flex items-center gap-2"><ShieldCheck className="size-4"/> 실행 차단 기본값</div>
+            <div className="mt-1 text-[10px] text-white/35">음성 → 계획 → 정책 → 승인 → 격리 실행기</div>
+          </div>
+        </div>
+
+        <section className="grid gap-5 lg:grid-cols-[1.35fr_.65fr]">
+          <div className="rounded-2xl border border-cyan-300/10 bg-cyan-300/[.025] p-5 shadow-2xl shadow-cyan-950/20">
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-bold text-cyan-100"><Mic className="size-4"/> VOICE CONVERSATION</div>
+              <div className="text-[9px] text-white/30">{state}</div>
+            </div>
+            <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-white/[.06] bg-black/20 p-6 text-center">
+              <div className={`mb-5 flex size-28 items-center justify-center rounded-full border ${state === "LISTENING" ? "border-cyan-300/70 bg-cyan-300/10 shadow-[0_0_70px_rgba(34,211,238,.22)]" : state === "THINKING" ? "border-violet-300/60 bg-violet-300/10" : state === "SPEAKING" ? "border-amber-300/70 bg-amber-300/10 shadow-[0_0_70px_rgba(251,191,36,.18)]" : "border-white/10 bg-white/[.03]"}`}>
+                {state === "LISTENING" ? <Mic className="size-10 text-cyan-200"/> : state === "SPEAKING" ? <Volume2 className="size-10 text-amber-200"/> : state === "THINKING" ? <Activity className="size-10 animate-pulse text-violet-200"/> : <MicOff className="size-10 text-white/25"/>}
+              </div>
+              <div className="text-sm text-white/80">{state === "LISTENING" ? "듣고 있습니다…" : state === "THINKING" ? "온톨로지와 운영 정책을 해석하고 있습니다…" : state === "SPEAKING" ? "응답을 말하고 있습니다…" : "말씀하시면 됩니다."}</div>
+              <div className="mt-3 min-h-6 max-w-xl text-xs text-cyan-100/70">{transcript}</div>
+              <button onClick={toggleVoice} className="mt-6 rounded-full border border-cyan-300/30 bg-cyan-300/10 px-6 py-3 text-xs font-bold text-cyan-100 transition hover:bg-cyan-300/20">
+                {state === "LISTENING" || state === "SPEAKING" || state === "THINKING" ? <><Square className="mr-2 inline size-3"/> 대화 중지</> : <><Mic className="mr-2 inline size-3"/> 음성 대화 시작</>}
+              </button>
+            </div>
+            {error && <div className="mt-3 rounded-lg border border-rose-300/15 bg-rose-300/[.04] p-3 text-[10px] text-rose-100">{error}</div>}
+            <div className="mt-3 text-[9px] text-white/25">브라우저 STT/TTS는 즉시 동작하며, 실제 로컬 AI 추론은 서버에 연결된 OpenJarvis가 담당합니다. 음성 대화는 기본적으로 한 턴씩 듣고 응답 후 다시 듣는 방식입니다.</div>
+          </div>
+
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-white/[.08] bg-white/[.02] p-5">
+              <div className="mb-4 text-[10px] font-bold tracking-widest text-white/50">PIPELINE</div>
+              <div className="space-y-3 text-xs">
+                {[
+                  ["01", "VOICE", "한국어 자연어 음성"],
+                  ["02", "OPENJARVIS", "로컬 추론 · Agent"],
+                  ["03", "S-P-O", "Subject / Predicate / Object"],
+                  ["04", "WEAID", "Semantic · Kinetic · Dynamic"],
+                  ["05", "POLICY", "Deny-by-default · Approval"],
+                  ["06", "ANSIBLE", "Preview → 승인 → 격리 실행기"],
+                ].map(([n, a, b]) => <div key={n} className="flex items-center gap-3 rounded-lg border border-white/[.05] p-2.5"><span className="text-[9px] text-white/25">{n}</span><span className="w-24 text-[9px] font-bold text-cyan-100">{a}</span><span className="text-[10px] text-white/50">{b}</span></div>)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-amber-300/10 bg-amber-300/[.025] p-5">
+              <div className="mb-3 flex items-center gap-2 text-[10px] font-bold text-amber-100"><Server className="size-3.5"/> 예시 명령</div>
+              <p className="text-xs leading-6 text-white/65">“웹 프로덕션 1번 서버 상태를 확인하고 이상이 있으면 재시작 계획을 만들어 줘.”</p>
+              <div className="mt-3 text-[9px] leading-5 text-white/35">이 요청은 곧바로 shell을 실행하지 않고 대상 자산 → playbook → 정책 → 승인 조건으로 분해됩니다.</div>
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-5 rounded-2xl border border-white/[.08] bg-white/[.015] p-5">
+          <div className="mb-4 flex items-center gap-2 text-[10px] font-bold text-white/55"><Workflow className="size-3.5"/> CONVERSATION LOG</div>
+          <div className="max-h-[360px] space-y-2 overflow-auto pr-1">
+            {!messages.length && <div className="rounded-lg border border-dashed border-white/[.08] p-6 text-center text-[10px] text-white/25">아직 대화가 없습니다.</div>}
+            {messages.map((m, i) => <div key={m.createdAt + i} className={`rounded-lg border p-3 ${m.role === "user" ? "border-cyan-300/10 bg-cyan-300/[.025]" : "border-white/[.06] bg-white/[.02]"}`}><div className="mb-1 text-[8px] font-bold tracking-widest text-white/25">{m.role === "user" ? "YOU" : "WEAID OPERATOR"}</div><div className="whitespace-pre-wrap text-xs leading-5 text-white/70">{m.content}</div></div>)}
+          </div>
+        </section>
+
+        <section className="mt-5 grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-blue-300/10 bg-blue-300/[.02] p-4"><div className="text-[9px] font-bold text-blue-200">SEMANTIC</div><div className="mt-2 text-xs text-white/50">“웹 서버”라는 개념과 dependsOn/provides 같은 관계를 해석합니다.</div></div>
+          <div className="rounded-xl border border-emerald-300/10 bg-emerald-300/[.02] p-4"><div className="text-[9px] font-bold text-emerald-200">KINETIC</div><div className="mt-2 text-xs text-white/50">실제 inventory asset, 상태, 환경을 연결합니다.</div></div>
+          <div className="rounded-xl border border-amber-300/10 bg-amber-300/[.02] p-4"><div className="text-[9px] font-bold text-amber-200">DYNAMIC</div><div className="mt-2 text-xs text-white/50">Policy, Job, Approval을 연결하고 실행 여부를 통제합니다.</div></div>
+        </section>
+      </div>
+    </main>
+  );
+}
