@@ -3,7 +3,7 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
-import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy } from "./db";
+import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob } from "./db";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -209,16 +209,88 @@ export const appRouter = router({
           ],
         };
       }),
-    // Approval is an authorization gate placeholder; it deliberately does not launch jobs.
+    jobs: router({
+      list: protectedProcedure.query(async ({ ctx }) => {
+        try {
+          return await listAutomationJobs(ctx.user.role === "admin" ? undefined : ctx.user.id);
+        } catch (error) {
+          console.error("[Jobs] Job list failed:", error);
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Job database is unavailable. Configure DATABASE_URL and apply migrations." });
+        }
+      }),
+      get: protectedProcedure
+        .input(z.object({ jobId: z.string().uuid() }))
+        .query(async ({ input, ctx }) => {
+          try {
+            const detail = await getAutomationJobDetail(input.jobId);
+            if (!detail) throw new TRPCError({ code: "NOT_FOUND", message: "Job not found." });
+            if (ctx.user.role !== "admin" && detail.job.requestedBy !== ctx.user.id) {
+              throw new TRPCError({ code: "FORBIDDEN", message: "You can only view your own job requests." });
+            }
+            return detail;
+          } catch (error) {
+            if (error instanceof TRPCError) throw error;
+            console.error("[Jobs] Job detail failed:", error);
+            throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Job detail is unavailable." });
+          }
+        }),
+      request: protectedProcedure
+        .input(z.object({
+          title: z.string().trim().min(1).max(200),
+          assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/),
+          playbookId: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,118}$/),
+          idempotencyKey: z.string().uuid(),
+        }))
+        .mutation(async ({ input, ctx }) => {
+          try {
+            const policy = await evaluateAutomationPolicy(input.assetKey, input.playbookId);
+            if (policy.reason === "ASSET_NOT_FOUND") {
+              throw new TRPCError({ code: "NOT_FOUND", message: "Inventory asset not found." });
+            }
+            return await createAutomationJob({
+              ...input,
+              requestedBy: ctx.user.id,
+              policyDecision: policy.decision,
+              policyReason: policy.reason,
+            });
+          } catch (error) {
+            if (error instanceof TRPCError) throw error;
+            console.error("[Jobs] Job request failed:", error);
+            throw new TRPCError({ code: "CONFLICT", message: "Job request could not be persisted. Check the idempotency key and database." });
+          }
+        }),
+      decide: adminProcedure
+        .input(z.object({
+          jobId: z.string().uuid(),
+          decision: z.enum(["APPROVE", "REJECT"]),
+          comment: z.string().max(1000).optional(),
+        }))
+        .mutation(async ({ input, ctx }) => {
+          try {
+            return await decideAutomationJob({ ...input, approverId: ctx.user.id });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "";
+            if (message === "JOB_NOT_FOUND") throw new TRPCError({ code: "NOT_FOUND", message: "Job not found." });
+            if (message === "SEPARATION_OF_DUTIES_VIOLATION") throw new TRPCError({ code: "FORBIDDEN", message: "The requester cannot approve their own job." });
+            if (message === "JOB_NOT_AWAITING_APPROVAL" || message === "POLICY_DENIED") throw new TRPCError({ code: "CONFLICT", message: "Job is not eligible for approval." });
+            console.error("[Jobs] Approval decision failed:", error);
+            throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Approval decision could not be saved." });
+          }
+        }),
+    }),
+    // Compatibility endpoint: admin approval still never starts an executor.
     approve: adminProcedure
-      .input(z.object({ jobId: z.string().trim().min(1).max(100) }))
-      .mutation(({ input }) => ({
-        success: false as const,
-        jobId: input.jobId,
-        state: "BLOCKED" as const,
-        message: "실제 Job 저장소와 승인 워크플로가 연결되기 전에는 승인/실행할 수 없습니다.",
-      })),
-    jobs: publicProcedure.query(() => ({ mode: "DEMO" as const, items: automationJobs })),
+      .input(z.object({ jobId: z.string().uuid() }))
+      .mutation(async ({ input, ctx }) => {
+        try {
+          return await decideAutomationJob({ ...input, approverId: ctx.user.id, decision: "APPROVE" });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (message === "SEPARATION_OF_DUTIES_VIOLATION") throw new TRPCError({ code: "FORBIDDEN", message: "The requester cannot approve their own job." });
+          if (message === "JOB_NOT_FOUND") throw new TRPCError({ code: "NOT_FOUND", message: "Job not found." });
+          throw new TRPCError({ code: "CONFLICT", message: "Job is not eligible for approval." });
+        }
+      }),
   }),
   enrollment: router({
     /**
