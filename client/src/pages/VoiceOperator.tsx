@@ -72,13 +72,13 @@ export default function VoiceOperator() {
   };
 
   const parseAction = (text: string): ActionPlan | null => {
-    const match = text.match(/<WEAID_ACTION>([\\s\\S]*?)<\\/WEAID_ACTION>/);
+    const match = text.match(/<WEAID_ACTION>([\s\S]*?)<\/WEAID_ACTION>/);
     if (!match) return null;
     try { return JSON.parse(match[1]) as ActionPlan; } catch { return null; }
   };
 
   const cleanAssistantText = (text: string) =>
-    text.replace(/<WEAID_ACTION>[\\s\\S]*?<\\/WEAID_ACTION>/g, "").trim();
+    text.replace(/<WEAID_ACTION>[\s\S]*?<\/WEAID_ACTION>/g, "").trim();
 
   const callOpenJarvis = async (userText: string) => {
     const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, content: m.content }));
