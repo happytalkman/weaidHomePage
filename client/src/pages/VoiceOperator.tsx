@@ -22,6 +22,8 @@ declare global {
 }
 
 const OPENJARVIS_SYSTEM = `You are WeAid Voice Operator, a Korean infrastructure operations copilot.
+Speak natural, concise Korean as a patient operations instructor. Keep the conversation contextual: refer to the user's previous turns, explain unfamiliar terms plainly, and ask only one short question when required information is missing. The user's goal is to learn IT asset operations through a WeAid training simulator.
+Explain the learning flow when relevant: Splunk-style telemetry evidence → inventory asset and ontology Subject-Predicate-Object relationships → policy evaluation → read-only Ansible plan → human approval → simulated training result. The Splunk evidence and LAB assets shown by the demo are fixed examples, never claim they came from a real Splunk instance. Do not invent connected services, assets, or policies; say when a service is disconnected.
 The user speaks natural language. Understand the request semantically, but never execute an Ansible command yourself.
 You must separate conversation from infrastructure action.
 
@@ -33,6 +35,7 @@ Rules:
 - playbook must be a repository playbook identifier, never a filesystem path or shell command.
 - If target/playbook are unclear, use intent UNKNOWN and ask one short clarification.
 - Never claim that an operation was executed.
+- Use short sentences suitable for natural speech. Avoid reading JSON, markdown tables, or long bullet lists aloud.
 - For ordinary questions, use intent ANSWER and omit the action block.
 - Default infrastructure action mode is preview + policy evaluation + human approval.`;
 
@@ -45,8 +48,9 @@ export default function VoiceOperator() {
   const [jarvisUrl, setJarvisUrl] = useState("확인 중");
   const [inputText, setInputText] = useState("");
   const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
-  const [simulationMode, setSimulationMode] = useState(true);
+  const [simulationMode, setSimulationMode] = useState(false);
   const [trainingRuns, setTrainingRuns] = useState<TrainingRun[]>([]);
+  const [speechHealth, setSpeechHealth] = useState({ speechToText: false, textToSpeech: false, ttsBackend: "" });
   const [lastAction, setLastAction] = useState<ActionPlan | null>(null);
   const [pendingApproval, setPendingApproval] = useState<ActionPlan | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -54,6 +58,9 @@ export default function VoiceOperator() {
   const continuousRef = useRef(false);
   const stateRef = useRef<VoiceState>("IDLE");
   const messagesRef = useRef<Message[]>([]);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const dryRun = trpc.automation.dryRun.useMutation();
   const requestJob = trpc.automation.jobs.request.useMutation();
 
@@ -65,16 +72,40 @@ export default function VoiceOperator() {
 
   const stopSpeaking = () => {
     window.speechSynthesis?.cancel();
+    audioRef.current?.pause();
+    audioRef.current = null;
     if (state === "SPEAKING") setState("IDLE");
   };
 
-  const speak = (text: string) => {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
+  const speak = async (text: string) => {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (!simulationMode && speechHealth.textToSpeech) {
+      try {
+        const response = await fetch("/api/openjarvis/speech/synthesize", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text.slice(0, 5000) }),
+        });
+        if (!response.ok) throw new Error("OpenJarvis TTS 요청에 실패했습니다.");
+        const audioBlob = await response.blob();
+        const audioUrl = URL.createObjectURL(audioBlob);
+        const audio = new Audio(audioUrl);
+        audioRef.current = audio;
+        audio.onplay = () => setState("SPEAKING");
+        audio.onended = () => { URL.revokeObjectURL(audioUrl); audioRef.current = null; setState("IDLE"); if (continuousRef.current && !stopRequestedRef.current) window.setTimeout(startListening, 180); };
+        await audio.play();
+        return;
+      } catch (error) {
+        setError(error instanceof Error ? `${error.message} 시스템 음성으로 계속합니다.` : "OpenJarvis TTS 연결 실패. 시스템 음성으로 계속합니다.");
+      }
+    }
+    if (!("speechSynthesis" in window)) { setState("IDLE"); return; }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "ko-KR";
-    utterance.rate = 0.98;
+    utterance.rate = 0.94;
     utterance.pitch = 1;
+    const koreanVoices = window.speechSynthesis.getVoices().filter(voice => voice.lang.toLowerCase().startsWith("ko"));
+    const preferredVoice = koreanVoices.find(voice => /yuna|sora|enhanced|premium|natural|google/i.test(voice.name)) || koreanVoices[0];
+    if (preferredVoice) utterance.voice = preferredVoice;
     utterance.onstart = () => setState("SPEAKING");
     utterance.onend = () => {
       setState("IDLE");
@@ -103,9 +134,11 @@ export default function VoiceOperator() {
       const data = await response.json();
       setJarvisUrl(data?.upstream || "OpenJarvis");
       setHealth(data?.available ? "online" : "offline");
+      setSpeechHealth({ speechToText: data?.speechToText === true, textToSpeech: data?.textToSpeech === true, ttsBackend: String(data?.ttsBackend || "") });
       return Boolean(data?.available);
     } catch {
       setHealth("offline");
+      setSpeechHealth({ speechToText: false, textToSpeech: false, ttsBackend: "" });
       setJarvisUrl("API 연결 실패");
       return false;
     }
@@ -113,16 +146,17 @@ export default function VoiceOperator() {
 
   const callOpenJarvis = async (userText: string) => {
     if (simulationMode) {
-      const dbCase = /데이터베이스|DB|connection|연결/iu.test(userText);
+      const dbCase = /데이터베이스|DB|connection|연결/i.test(userText);
       const assetKey = dbCase ? "LAB-DB-01" : "LAB-WEB-01";
       const evidence = dbCase ? "가상 Splunk 근거: 10분 동안 DB connection pool 사용률 96%, timeout 18건. 기준 임계치 85%를 초과한 교육 시나리오." : "가상 Splunk 근거: 15분 동안 HTTP 502 5건, nginx 응답 지연 p95 4.2초. 기준 임계치 2초를 넘은 교육 시나리오.";
       const playbook = dbCase ? "db_connection_diagnostics" : "service_health_check";
       const action: ActionPlan = { intent: "ANSIBLE_PREVIEW", target: assetKey, playbook, title: `${assetKey} 가상 상태 진단`, parameters: { mode: "check_only", simulation: "true" }, requiresApproval: true };
-      const answer = /자산|목록|inventory/iu.test(userText)
+      const answer = /자산|목록|inventory/i.test(userText)
         ? "[가상 인벤토리] LAB-WEB-01(웹 서버, LAB), LAB-DB-01(데이터베이스, LAB). 모두 훈련용 자산이며 실제 호스트가 아닙니다."
         : `[고정 교육 시나리오 · 실제 Splunk 조회 및 AI 추론 아님] ${evidence}\n이 근거를 바탕으로 읽기 전용 진단 계획을 제안합니다.\n<WEAID_ACTION>${JSON.stringify(action)}</WEAID_ACTION>`;
       return answer;
     }
+    if (health !== "online") throw new Error("OpenJarvis가 아직 연결되지 않았습니다. 서버 URL과 대화 엔진을 연결한 뒤 실제 음성 대화를 시작할 수 있습니다. 교육 시뮬레이션을 켜면 고정 시나리오를 체험할 수 있습니다.");
     const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, content: m.content }));
     const response = await fetch("/api/openjarvis/chat", {
       method: "POST",
@@ -142,6 +176,25 @@ export default function VoiceOperator() {
     }
     const data = await response.json();
     return String(data?.choices?.[0]?.message?.content ?? data?.content ?? "");
+  };
+
+  const transcribeRecording = async (blob: Blob) => {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("녹음 파일을 읽지 못했습니다."));
+      reader.readAsDataURL(blob);
+    });
+    const response = await fetch("/api/openjarvis/speech/transcribe", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audioBase64: dataUrl.split(",")[1], mimeType: blob.type || "audio/webm" }),
+    });
+    const result = await response.json();
+    if (!response.ok || typeof result?.text !== "string") {
+      const reason = response.status === 503 ? "OpenJarvis 주소가 서버에 설정되지 않았습니다. 연결 설정 전에는 실제 AI 음성 대화를 시작할 수 없습니다." : response.status === 501 ? "OpenJarvis에 한국어 STT 백엔드가 설정되지 않았습니다." : String(result?.error || "OpenJarvis 음성 인식에 실패했습니다.");
+      throw new Error(reason);
+    }
+    return result.text.trim();
   };
 
   const requestApproval = async (action: ActionPlan, sourceText: string) => {
@@ -215,7 +268,7 @@ export default function VoiceOperator() {
           if (policy.decision === "ALLOW") {
             setPendingApproval(action);
             setMessages(prev => [...prev, { role: "assistant", content: "정책상 승인 요청을 만들 수 있습니다. “승인 요청을 만들어 줘”라고 말씀하시거나 아래 버튼을 누르시면 됩니다.", createdAt: Date.now() }]);
-            if (/승인 요청|요청 생성|진행해|승인해/u.test(normalized)) { await requestApproval(action, normalized); setPendingApproval(null); }
+            if (/승인 요청|요청 생성|진행해|승인해/.test(normalized)) { await requestApproval(action, normalized); setPendingApproval(null); }
           } else { setPendingApproval(null); }
           speak(policyText);
         } catch (e) {
@@ -258,12 +311,55 @@ export default function VoiceOperator() {
 
   useEffect(() => {
     void checkHealth();
+    const timer = window.setInterval(() => void checkHealth(), 30_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const startListening = () => {
     if (recognitionRef.current) return;
+    if (!simulationMode && (health !== "online" || !speechHealth.speechToText)) {
+      setError("OpenJarvis의 대화 및 한국어 STT가 연결되지 않았습니다. 교육 시뮬레이션을 켜서 바로 체험하거나, 서버 연결 후 다시 시도해 주세요.");
+      return;
+    }
+    if (!simulationMode && typeof MediaRecorder !== "undefined" && navigator.mediaDevices?.getUserMedia) {
+      void (async () => {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          mediaStreamRef.current = stream;
+          const mimeType = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find(type => MediaRecorder.isTypeSupported(type));
+          const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          const chunks: BlobPart[] = [];
+          recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+          recorder.onstop = () => {
+            const recording = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+            stream.getTracks().forEach(track => track.stop());
+            mediaStreamRef.current = null;
+            recorderRef.current = null;
+            if (!recording.size) { setState("IDLE"); return; }
+            setState("THINKING");
+            void transcribeRecording(recording).then(transcriptText => {
+              if (!transcriptText) throw new Error("음성을 인식하지 못했습니다. 조금 더 크게 말씀해 주세요.");
+              return handleUserText(transcriptText);
+            }).catch(error => {
+              const message = error instanceof Error ? error.message : "OpenJarvis STT 연결에 실패했습니다.";
+              setError(speechHealth.speechToText ? message : "OpenJarvis STT가 연결되지 않았습니다. 데모 모드를 켜거나 텍스트 입력을 사용해 주세요.");
+              setState("ERROR");
+            });
+          };
+          recorder.start(250);
+          recorderRef.current = recorder;
+          setState("LISTENING");
+          setError("");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "마이크를 시작할 수 없습니다.";
+          setError(message);
+          setState("ERROR");
+        }
+      })();
+      return;
+    }
     if (!speechSupported) {
-      setError("이 브라우저는 Web Speech Recognition을 지원하지 않습니다. Chrome 또는 Safari의 음성 입력을 사용해 주세요.");
+      setError("이 브라우저는 음성 인식을 지원하지 않습니다. 텍스트 입력을 사용해 주세요.");
       return;
     }
     window.speechSynthesis?.cancel();
@@ -309,6 +405,11 @@ export default function VoiceOperator() {
     continuousRef.current = false;
     recognitionRef.current?.stop();
     recognitionRef.current = null;
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+    mediaStreamRef.current = null;
+    audioRef.current?.pause();
+    audioRef.current = null;
     window.speechSynthesis?.cancel();
     setState("IDLE");
   };
@@ -336,7 +437,10 @@ export default function VoiceOperator() {
             <div className="flex items-center gap-2"><ShieldCheck className="size-4"/> 실행 차단 기본값</div>
             <div className="mt-1 text-[10px] text-white/35">음성 → 계획 → 정책 → 승인 → 격리 실행기</div>
           </div>
-          <label className="flex items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[.05] px-4 py-3 text-xs text-amber-100"><input type="checkbox" checked={simulationMode} onChange={e=>setSimulationMode(e.target.checked)} /> 고정 응답 교육 시뮬레이션 · AI/Splunk/Ansible 미연결</label>
+          <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[.05] px-4 py-3 text-xs text-amber-100"><input type="checkbox" checked={simulationMode} onChange={e=>setSimulationMode(e.target.checked)} /> 고정 응답 교육 시뮬레이션 · AI/Splunk/Ansible 미연결</label>
+            <div className="text-[10px] text-white/40">OpenJarvis: {health === "online" ? "대화 연결됨" : "미연결"} · STT: {speechHealth.speechToText ? "연결됨" : "미연결"} · TTS: {speechHealth.textToSpeech ? speechHealth.ttsBackend || "연결됨" : "미연결"}</div>
+          </div>
         </div>
 
         <section className="grid gap-5 lg:grid-cols-[1.35fr_.65fr]">
@@ -400,7 +504,7 @@ export default function VoiceOperator() {
               <span>OpenJarvis: {health === "online" ? "● 연결됨" : health === "checking" ? "● 확인 중" : "● 연결 안 됨"}</span>
               <span>{jarvisUrl}</span>
             </div>
-            <div className="mt-2 text-[9px] text-white/25">브라우저 STT/TTS는 즉시 동작하며, 실제 로컬 AI 추론은 서버에 연결된 OpenJarvis가 담당합니다. 음성 대화는 기본적으로 한 턴씩 듣고 응답 후 다시 듣는 방식입니다.</div>
+            <div className="mt-2 text-[9px] text-white/25">교육 모드는 브라우저 음성으로 동작합니다. 교육 모드를 끄면 한국어 음성 녹음을 OpenJarvis STT에 보내고, OpenJarvis 대화 맥락과 설정된 신경망 TTS로 응답합니다. iPhone 카카오톡에서는 마이크 허용이 필요하며, 텍스트 입력도 사용할 수 있습니다.</div>
           </div>
           </div>
 
