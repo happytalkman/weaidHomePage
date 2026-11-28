@@ -4,6 +4,7 @@ import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
 import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink, resolveOntologyQuestion, ingestAutomationMetrics, ingestAutomationLogs, listAutomationMetrics, listAutomationLogs, listAutomationAlerts, listAutomationIncidents, createAutomationAlert, createAutomationIncident } from "./db";
+import { dispatchApprovedJob } from "./executor";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -346,6 +347,19 @@ export const appRouter = router({
             if (message === "JOB_NOT_AWAITING_APPROVAL" || message === "POLICY_DENIED") throw new TRPCError({ code: "CONFLICT", message: "Job is not eligible for approval." });
             console.error("[Jobs] Approval decision failed:", error);
             throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Approval decision could not be saved." });
+          }
+        }),
+      executeApproved: adminProcedure
+        .input(z.object({ jobId: z.string().uuid() }))
+        .mutation(async ({ input, ctx }) => {
+          try {
+            return await dispatchApprovedJob(input.jobId, ctx.user.id);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "";
+            if (message === "JOB_NOT_FOUND") throw new TRPCError({ code: "NOT_FOUND", message: "Job not found." });
+            if (message === "JOB_NOT_APPROVED" || message === "POLICY_DENIED") throw new TRPCError({ code: "CONFLICT", message: "Only an approved ALLOW job can be dispatched." });
+            console.error("[Jobs] Runner dispatch failed:", error);
+            throw new TRPCError({ code: "BAD_GATEWAY", message: "The isolated Runner rejected or did not receive the job." });
           }
         }),
     }),
