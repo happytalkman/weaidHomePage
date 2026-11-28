@@ -1,4 +1,4 @@
-import { Component, lazy, ReactNode, Suspense, useEffect } from "react";
+import { Component, lazy, ReactNode, Suspense } from "react";
 import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from "@shared/const";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -83,13 +83,6 @@ function dismissLegacyBootFallback() {
   if (fallback) fallback.remove();
 }
 
-function BootReady() {
-  useEffect(() => {
-    dismissLegacyBootFallback();
-  }, []);
-  return <App />;
-}
-
 function BootShell() {
   return (
     <div style={{minHeight:"100vh",background:"#050d0c",color:"#e8f2ef",display:"flex",alignItems:"center",justifyContent:"center",padding:24,fontFamily:"system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"}}>
@@ -110,6 +103,11 @@ function BootShell() {
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("WeAid root element is missing");
+
+// The HTML boot fallback is only for catastrophic JS-load failures.
+// Once React has started, remove it immediately so it cannot sit above
+// the real Control Plane and make the dashboard look like it never loaded.
+dismissLegacyBootFallback();
 
 createRoot(rootElement).render(
   <BootstrapErrorBoundary>
