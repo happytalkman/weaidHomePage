@@ -78,7 +78,19 @@ class BootstrapErrorBoundary extends Component<
   }
 }
 
-function dismissLegacyBootFallback() {\n  const fallback = document.getElementById("weaid-boot-fallback");\n  if (fallback) fallback.remove();\n}\n\nfunction BootReady() {\n  useEffect(() => {\n    dismissLegacyBootFallback();\n  }, []);\n  return <App />;\n}\n\nfunction BootShell() {
+function dismissLegacyBootFallback() {
+  const fallback = document.getElementById("weaid-boot-fallback");
+  if (fallback) fallback.remove();
+}
+
+function BootReady() {
+  useEffect(() => {
+    dismissLegacyBootFallback();
+  }, []);
+  return <App />;
+}
+
+function BootShell() {
   return (
     <div style={{minHeight:"100vh",background:"#050d0c",color:"#e8f2ef",display:"flex",alignItems:"center",justifyContent:"center",padding:24,fontFamily:"system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"}}>
       <div style={{width:"min(920px,100%)",textAlign:"center"}}>
