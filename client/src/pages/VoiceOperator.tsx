@@ -81,7 +81,6 @@ export default function VoiceOperator() {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     if (!simulationMode) {
       if (health !== "online" || !speechHealth.textToSpeech) {
-        setError("고품질 음성 출력을 위해 OpenJarvis와 신경망 TTS 백엔드 연결이 필요합니다. 연결 전에는 텍스트로 응답합니다.");
         setState("IDLE");
         return;
       }
