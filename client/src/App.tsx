@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
+import Home from "./pages/Home";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -15,9 +16,9 @@ import PageLoadingSkeleton from "./components/PageLoadingSkeleton";
 import "./i18n";
 
 // Lazy-loaded pages for code splitting
-const Home = lazy(() => import("./pages/Home"));
 const Platform = lazy(() => import("./pages/Platform"));
 const Education = lazy(() => import("./pages/Education"));
+const VoiceOperator = lazy(() => import("./pages/VoiceOperator"));
 
 function Router() {
   return (
@@ -26,6 +27,7 @@ function Router() {
         <Route path={"/"} component={Home} />
         <Route path={"/platform"} component={Platform} />
         <Route path={"/education"} component={Education} />
+        <Route path={"/voice-operator"} component={VoiceOperator} />
         <Route path={"/404"} component={NotFound} />
         <Route component={NotFound} />
       </Switch>

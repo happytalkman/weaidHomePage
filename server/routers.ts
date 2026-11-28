@@ -3,17 +3,12 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { notifyOwner } from "./_core/notification";
-import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink, resolveOntologyQuestion } from "./db";
+import { createEnrollment, listEnrollments, getEnrollmentById, updateEnrollmentStatus, listAutomationAssets, createAutomationAsset, listOntologySnapshot, createOntologyConcept, createOntologyRelation, updateAutomationAssetStatus, listAutomationPolicies, createAutomationPolicy, evaluateAutomationPolicy, listAutomationJobs, getAutomationJobDetail, createAutomationJob, decideAutomationJob, createAssetConceptLink, resolveOntologyQuestion, ingestAutomationMetrics, ingestAutomationLogs, listAutomationMetrics, listAutomationLogs, listAutomationAlerts, listAutomationIncidents, createAutomationAlert, createAutomationIncident } from "./db";
+import { dispatchApprovedJob } from "./executor";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
 
-// Demo-only records. Replace with persisted inventory/job tables before production use.
-const automationJobs = [
-  { id: "DEMO-JOB-001", state: "DEMO", title: "web-prod rolling restart", target: "sample inventory · web-prod-01 ~ 08", progress: 72 },
-  { id: "DEMO-JOB-002", state: "DEMO", title: "DB patch preview", target: "sample change · CHG-218", progress: 0 },
-  { id: "DEMO-JOB-003", state: "DEMO", title: "Backup integrity check", target: "sample storage cluster", progress: 100 },
-];
 const enrollmentInput = z.object({
   name: z.string().min(1, "Name is required").max(200),
   email: z.string().email("Invalid email address").max(320),
@@ -189,16 +184,68 @@ export const appRouter = router({
           }
         }),
     }),
-    // This endpoint intentionally returns clearly labelled sample data until a real
-    // inventory/metrics provider and persistent job store are configured.
-    dashboard: publicProcedure.query(() => ({
-      mode: "DEMO" as const,
-      metrics: { servers: 128, successRate: 96.8, runningPlaybooks: 0, approvals: 0, criticalAlerts: 0, auditRetentionDays: 0 },
-      jobs: automationJobs,
-      modules: ["ops", "performance", "inventory", "change", "security", "backup"],
-      topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"] },
-      notice: "표시된 수치는 데모 데이터이며 실제 인프라 상태가 아닙니다.",
-    })),
+    observability: router({
+      metrics: protectedProcedure.input(z.object({ assetKey: z.string().optional(), metricName: z.string().optional() })).query(async ({ input }) => listAutomationMetrics(input.assetKey, input.metricName)),
+      logs: protectedProcedure.input(z.object({ assetKey: z.string().optional(), level: z.enum(["DEBUG","INFO","WARN","ERROR","FATAL"]).optional() })).query(async ({ input }) => listAutomationLogs(input.assetKey, input.level)),
+      alerts: protectedProcedure.input(z.object({ status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).optional() })).query(async ({ input }) => listAutomationAlerts(input.status)),
+      incidents: protectedProcedure.input(z.object({ status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).optional() })).query(async ({ input }) => listAutomationIncidents(input.status)),
+      ingestMetrics: adminProcedure.input(z.object({ rows: z.array(z.object({ assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), metricName: z.string().trim().min(1).max(120), metricValue: z.string().trim().max(64), unit: z.string().max(32).optional(), source: z.string().trim().min(1).max(80), observedAt: z.coerce.date().optional() })).max(500) })).mutation(async ({ input }) => ingestAutomationMetrics(input.rows)),
+      ingestLogs: adminProcedure.input(z.object({ rows: z.array(z.object({ assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), level: z.enum(["DEBUG","INFO","WARN","ERROR","FATAL"]), message: z.string().min(1).max(10000), source: z.string().trim().min(1).max(80), correlationId: z.string().max(128).optional(), observedAt: z.coerce.date().optional() })).max(500) })).mutation(async ({ input }) => ingestAutomationLogs(input.rows)),
+      createAlert: adminProcedure.input(z.object({ alertKey: z.string().trim().min(1).max(120), assetKey: z.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), severity: z.enum(["INFO","WARN","CRITICAL"]), ruleName: z.string().trim().min(1).max(160), status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).default("OPEN"), message: z.string().min(1).max(10000), observedAt: z.coerce.date().optional() })).mutation(async ({ input }) => createAutomationAlert(input)),
+      createIncident: adminProcedure.input(z.object({ incidentKey: z.string().trim().min(1).max(120), title: z.string().trim().min(1).max(200), severity: z.enum(["INFO","WARN","CRITICAL"]), status: z.enum(["OPEN","ACKNOWLEDGED","RESOLVED"]).default("OPEN"), rootCause: z.string().max(10000).optional(), alertIds: z.array(z.number()).max(100) })).mutation(async ({ input }) => createAutomationIncident({ ...input, alertIds: JSON.stringify(input.alertIds) })),
+    }),
+    // Read-only operational summary. Missing DB/provider data is reported as unavailable;
+    // no synthetic servers, jobs, success rates, or alerts are returned.
+    dashboard: publicProcedure.query(async () => {
+      try {
+        const [assets, snapshot, policies, persistedJobs] = await Promise.all([
+          listAutomationAssets(),
+          listOntologySnapshot(),
+          listAutomationPolicies(),
+          listAutomationJobs(),
+        ]);
+        const activeJobs = persistedJobs.filter(job => job.status === "AWAITING_APPROVAL" || job.status === "APPROVED");
+        return {
+          mode: "CONNECTED" as const,
+          metrics: {
+            servers: assets.filter(asset => asset.assetType === "SERVER" || asset.assetType === "VM").length,
+            successRate: null,
+            runningPlaybooks: null,
+            approvals: persistedJobs.filter(job => job.status === "AWAITING_APPROVAL").length,
+            criticalAlerts: null,
+            auditRetentionDays: null,
+          },
+          jobs: persistedJobs.slice(0, 8).map(job => ({
+            id: job.jobId,
+            state: job.status,
+            title: job.title,
+            target: job.assetKey,
+            progress: job.status === "APPROVED" ? 100 : job.status === "AWAITING_APPROVAL" ? 0 : null,
+          })),
+          counts: {
+            assets: assets.length,
+            concepts: snapshot.concepts.length,
+            relations: snapshot.relations.length,
+            policies: policies.length,
+            jobs: persistedJobs.length,
+          },
+          modules: ["ops", "performance", "inventory", "change", "security", "backup"],
+          topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"], activeJobs: activeJobs.length },
+          notice: "Inventory · Ontology · Policy · Job Queue는 연결된 운영 DB에서 조회되었습니다. 실행기는 연결되지 않았습니다.",
+        };
+      } catch (error) {
+        console.error("[Automation] Dashboard query failed:", error);
+        return {
+          mode: "UNAVAILABLE" as const,
+          metrics: { servers: null, successRate: null, runningPlaybooks: null, approvals: null, criticalAlerts: null, auditRetentionDays: null },
+          jobs: [],
+          counts: { assets: null, concepts: null, relations: null, policies: null, jobs: null },
+          modules: ["ops", "performance", "inventory", "change", "security", "backup"],
+          topology: { core: "WEAID CORE", adapters: ["AI Agent", "Ontology", "Ansible"], activeJobs: null },
+          notice: "운영 DB에 연결되지 않았습니다. DATABASE_URL과 migration 상태를 확인하세요.",
+        };
+      }
+    }),
     // Generates a non-executing preview only. No shell command or remote host is invoked.
     dryRun: protectedProcedure
       .input(z.object({
@@ -300,6 +347,19 @@ export const appRouter = router({
             if (message === "JOB_NOT_AWAITING_APPROVAL" || message === "POLICY_DENIED") throw new TRPCError({ code: "CONFLICT", message: "Job is not eligible for approval." });
             console.error("[Jobs] Approval decision failed:", error);
             throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Approval decision could not be saved." });
+          }
+        }),
+      executeApproved: adminProcedure
+        .input(z.object({ jobId: z.string().uuid() }))
+        .mutation(async ({ input, ctx }) => {
+          try {
+            return await dispatchApprovedJob(input.jobId, ctx.user.id);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "";
+            if (message === "JOB_NOT_FOUND") throw new TRPCError({ code: "NOT_FOUND", message: "Job not found." });
+            if (message === "JOB_NOT_APPROVED" || message === "POLICY_DENIED") throw new TRPCError({ code: "CONFLICT", message: "Only an approved ALLOW job can be dispatched." });
+            console.error("[Jobs] Runner dispatch failed:", error);
+            throw new TRPCError({ code: "BAD_GATEWAY", message: "The isolated Runner rejected or did not receive the job." });
           }
         }),
     }),

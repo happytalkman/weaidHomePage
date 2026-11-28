@@ -184,3 +184,67 @@ export const automationJobEvents = mysqlTable("automation_job_events", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, (table) => [index("automation_job_events_job_created_idx").on(table.jobId, table.createdAt)]);
 export type AutomationJobEvent = typeof automationJobEvents.$inferSelect;
+
+/** Observability telemetry. Raw events are normalized into metrics/logs/alerts/incidents. */
+export const automationMetrics = mysqlTable("automation_metrics", {
+  id: int("id").autoincrement().primaryKey(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "cascade" }),
+  metricName: varchar("metricName", { length: 120 }).notNull(),
+  metricValue: varchar("metricValue", { length: 64 }).notNull(),
+  unit: varchar("unit", { length: 32 }),
+  source: varchar("source", { length: 80 }).notNull(),
+  observedAt: timestamp("observedAt").defaultNow().notNull(),
+}, (table) => [
+  index("automation_metrics_asset_time_idx").on(table.assetKey, table.observedAt),
+  index("automation_metrics_name_time_idx").on(table.metricName, table.observedAt),
+]);
+export type AutomationMetric = typeof automationMetrics.$inferSelect;
+export type InsertAutomationMetric = typeof automationMetrics.$inferInsert;
+
+export const automationLogs = mysqlTable("automation_logs", {
+  id: int("id").autoincrement().primaryKey(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "cascade" }),
+  level: mysqlEnum("level", ["DEBUG","INFO","WARN","ERROR","FATAL"]).notNull(),
+  message: text("message").notNull(),
+  source: varchar("source", { length: 80 }).notNull(),
+  correlationId: varchar("correlationId", { length: 128 }),
+  observedAt: timestamp("observedAt").defaultNow().notNull(),
+}, (table) => [
+  index("automation_logs_asset_time_idx").on(table.assetKey, table.observedAt),
+  index("automation_logs_level_time_idx").on(table.level, table.observedAt),
+]);
+export type AutomationLog = typeof automationLogs.$inferSelect;
+export type InsertAutomationLog = typeof automationLogs.$inferInsert;
+
+export const automationAlerts = mysqlTable("automation_alerts", {
+  id: int("id").autoincrement().primaryKey(),
+  alertKey: varchar("alertKey", { length: 120 }).notNull().unique(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "cascade" }),
+  severity: mysqlEnum("severity", ["INFO","WARN","CRITICAL"]).notNull(),
+  ruleName: varchar("ruleName", { length: 160 }).notNull(),
+  status: mysqlEnum("status", ["OPEN","ACKNOWLEDGED","RESOLVED"]).default("OPEN").notNull(),
+  message: text("message").notNull(),
+  observedAt: timestamp("observedAt").defaultNow().notNull(),
+  resolvedAt: timestamp("resolvedAt"),
+}, (table) => [
+  index("automation_alerts_asset_status_idx").on(table.assetKey, table.status, table.observedAt),
+  index("automation_alerts_severity_idx").on(table.severity, table.observedAt),
+]);
+export type AutomationAlert = typeof automationAlerts.$inferSelect;
+export type InsertAutomationAlert = typeof automationAlerts.$inferInsert;
+
+export const automationIncidents = mysqlTable("automation_incidents", {
+  id: int("id").autoincrement().primaryKey(),
+  incidentKey: varchar("incidentKey", { length: 120 }).notNull().unique(),
+  title: varchar("title", { length: 200 }).notNull(),
+  severity: mysqlEnum("severity", ["INFO","WARN","CRITICAL"]).notNull(),
+  status: mysqlEnum("status", ["OPEN","ACKNOWLEDGED","RESOLVED"]).default("OPEN").notNull(),
+  rootCause: text("rootCause"),
+  alertIds: text("alertIds").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => [
+  index("automation_incidents_status_time_idx").on(table.status, table.updatedAt),
+]);
+export type AutomationIncident = typeof automationIncidents.$inferSelect;
+export type InsertAutomationIncident = typeof automationIncidents.$inferInsert;

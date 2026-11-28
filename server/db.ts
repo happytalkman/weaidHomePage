@@ -1,19 +1,49 @@
 import { eq, desc, asc } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks } from "../drizzle/schema";
+import { createPool } from "mysql2/promise";
+import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks, automationMetrics, automationLogs, automationAlerts, automationIncidents, InsertAutomationMetric, InsertAutomationLog, InsertAutomationAlert, InsertAutomationIncident } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
-let _db: ReturnType<typeof drizzle> | null = null;
+// mysql2's pool type differs slightly between the direct and promise drivers;
+// Drizzle accepts both, so keep the lazy handle intentionally broad here.
+let _db: any = null;
+let _pool: ReturnType<typeof createPool> | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
-  if (!_db && process.env.DATABASE_URL) {
+  if (!_db) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      // TiDB's Vercel integration exposes discrete connection variables. Use
+      // them explicitly so mysql2 receives TLS as an object instead of trying
+      // to interpret Postgres-style URL options.
+      const host = process.env.TIDB_HOST;
+      const user = process.env.TIDB_USER;
+      const password = process.env.TIDB_PASSWORD;
+      const database = process.env.TIDB_APP_DATABASE || process.env.TIDB_DATABASE;
+      const port = Number(process.env.TIDB_PORT || 4000);
+
+      if (host && user && password && database) {
+        _pool = createPool({
+          host,
+          port,
+          user,
+          password,
+          database,
+          ssl: { rejectUnauthorized: true },
+          waitForConnections: true,
+          connectionLimit: 2,
+          connectTimeout: 10_000,
+        });
+        _db = drizzle(_pool);
+      } else if (process.env.DATABASE_URL) {
+        _pool = createPool(process.env.DATABASE_URL);
+        _db = drizzle(_pool);
+      }
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
+      _pool = null;
     }
   }
   return _db;
@@ -411,6 +441,112 @@ export async function decideAutomationJob(input: {
 }
 
 
+// ─── Observability: metric/log/alert/incident pipeline ─────────────
+export async function ingestAutomationMetrics(rows: InsertAutomationMetric[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  if (!rows.length) return { inserted: 0 };
+  await db.insert(automationMetrics).values(rows.slice(0, 500));
+  return { inserted: Math.min(rows.length, 500) };
+}
+
+export async function ingestAutomationLogs(rows: InsertAutomationLog[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  if (!rows.length) return { inserted: 0 };
+  await db.insert(automationLogs).values(rows.slice(0, 500));
+  return { inserted: Math.min(rows.length, 500) };
+}
+
+export async function listAutomationMetrics(assetKey?: string, metricName?: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationMetrics).orderBy(desc(automationMetrics.observedAt)).limit(500);
+  return rows.filter(r => (!assetKey || r.assetKey === assetKey) && (!metricName || r.metricName === metricName));
+}
+
+export async function listAutomationLogs(assetKey?: string, level?: InsertAutomationLog["level"]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationLogs).orderBy(desc(automationLogs.observedAt)).limit(500);
+  return rows.filter(r => (!assetKey || r.assetKey === assetKey) && (!level || r.level === level));
+}
+
+export async function listAutomationAlerts(status?: InsertAutomationAlert["status"]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationAlerts).orderBy(desc(automationAlerts.observedAt)).limit(500);
+  return rows.filter(r => !status || r.status === status);
+}
+
+export async function listAutomationIncidents(status?: InsertAutomationIncident["status"]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationIncidents).orderBy(desc(automationIncidents.updatedAt)).limit(200);
+  return rows.filter(r => !status || r.status === status);
+}
+
+export async function createAutomationAlert(input: InsertAutomationAlert) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const asset = await db.select({ assetKey: automationAssets.assetKey }).from(automationAssets).where(eq(automationAssets.assetKey, input.assetKey)).limit(1);
+  if (!asset.length) throw new Error(`ASSET_NOT_FOUND:${input.assetKey}`);
+  const existing = await db.select().from(automationAlerts).where(eq(automationAlerts.alertKey, input.alertKey)).limit(1);
+  if (existing.length) return { id: existing[0].id, deduplicated: true };
+  const result = await db.insert(automationAlerts).values(input);
+  return { id: Number((result as any)[0]?.insertId), deduplicated: false };
+}
+
+export async function correlateAlertToIncident(alertOrKey: AutomationAlert | string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const alert = typeof alertOrKey === "string"
+    ? (await db.select().from(automationAlerts).where(eq(automationAlerts.alertKey, alertOrKey)).limit(1))[0]
+    : alertOrKey;
+  if (!alert) throw new Error("ALERT_NOT_FOUND");
+  const windowStart = new Date(alert.observedAt.getTime() - 10 * 60 * 1000);
+  const existing = await db.select().from(automationIncidents)
+    .where(eq(automationIncidents.status, "OPEN"))
+    .orderBy(desc(automationIncidents.updatedAt)).limit(100);
+  const candidate = existing.find(incident => {
+    const ids = String(incident.alertIds || "").split(",").map(v => v.trim()).filter(Boolean);
+    const incidentTime = incident.updatedAt.getTime();
+    return incidentTime >= windowStart.getTime() &&
+      (ids.includes(String(alert.id)) || incident.title.toLocaleLowerCase().includes(alert.assetKey.toLocaleLowerCase()));
+  });
+  if (candidate) {
+    const ids = Array.from(new Set([
+      ...String(candidate.alertIds || "").split(",").map(v => v.trim()).filter(Boolean),
+      String(alert.id),
+    ]));
+    await db.update(automationIncidents).set({
+      alertIds: ids.join(","),
+      severity: candidate.severity === "CRITICAL" || alert.severity === "CRITICAL" ? "CRITICAL" : candidate.severity === "WARN" || alert.severity === "WARN" ? "WARN" : "INFO",
+      updatedAt: new Date(),
+    }).where(eq(automationIncidents.id, candidate.id));
+    return { incidentId: candidate.id, created: false, correlated: true };
+  }
+  const incidentKey = `INC-${alert.assetKey}-${alert.ruleName}-${alert.observedAt.getTime()}`;
+  const result = await db.insert(automationIncidents).values({
+    incidentKey,
+    title: `[${alert.severity}] ${alert.assetKey} · ${alert.ruleName}`,
+    severity: alert.severity,
+    status: "OPEN",
+    rootCause: null,
+    alertIds: String(alert.id),
+  });
+  return { incidentId: Number((result as any)[0]?.insertId), created: true, correlated: false };
+}
+
+export async function createAutomationIncident(input: InsertAutomationIncident) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await db.select().from(automationIncidents).where(eq(automationIncidents.incidentKey, input.incidentKey)).limit(1);
+  if (existing.length) return { id: existing[0].id, deduplicated: true };
+  const result = await db.insert(automationIncidents).values(input);
+  return { id: Number((result as any)[0]?.insertId), deduplicated: false };
+}
+
 // ─── Three-layer ontology context resolver ───────────────────────
 export async function resolveOntologyQuestion(question: string, requesterId: number, isAdmin: boolean) {
   const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}._:/-]+/gu, " ").trim();
@@ -578,12 +714,13 @@ export async function resolveOntologyQuestion(question: string, requesterId: num
     },
   };
 
+  const questionIntent = /실행|변경|배포|재시작|승인|작업/.test(q) ? "ACTION_CONTEXT" : /의존|관계|연결|구성|구조/.test(q) ? "RELATIONSHIP_CONTEXT" : "ENTITY_CONTEXT";
   const competencyQuestions = questionIntent === "RELATIONSHIP_CONTEXT"
     ? [`어떤 ${parsedSPO.subject}가 ${parsedSPO.object}와 ${parsedSPO.predicate} 관계인가?`, `${parsedSPO.subject}의 ${parsedSPO.predicate} 경로는 무엇인가?`]
     : questionIntent === "ACTION_CONTEXT"
       ? [`${parsedSPO.subject}에 대해 허용된 Action과 Policy는 무엇인가?`, `${parsedSPO.subject}의 Action 실행에 필요한 승인 조건은 무엇인가?`]
       : [`${parsedSPO.subject}는 어떤 개념과 자산으로 구성되는가?`, `${parsedSPO.subject}와 연결된 운영 객체는 무엇인가?`];
-  const questionIntent = /실행|변경|배포|재시작|승인|작업/.test(q) ? "ACTION_CONTEXT" : /의존|관계|연결|구성|구조/.test(q) ? "RELATIONSHIP_CONTEXT" : "ENTITY_CONTEXT";
+
   return {
     question,
     questionIntent,

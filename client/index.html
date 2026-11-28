@@ -28,7 +28,43 @@
   </head>
 
   <body>
+    <div id="weaid-boot-fallback" style="min-height:100vh;background:#050d0c;color:#e8f2ef;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+      <div style="width:min(560px,100%);text-align:center">
+        <div style="font-size:28px;font-weight:800;letter-spacing:-.04em">we<span style="color:#f87171">Ai</span>d</div>
+        <div style="margin-top:8px;font-size:11px;letter-spacing:.24em;color:#8aa39c">SOVEREIGN IT AUTOMATION</div>
+        <div id="weaid-boot-message" style="margin-top:28px;font-size:13px;color:#8fa9a2">WeAid Control Plane을 불러오는 중입니다…</div>
+      </div>
+    </div>
     <div id="root"></div>
+    <script>
+      window.addEventListener('error', function (event) {
+        var box = document.getElementById('weaid-boot-message');
+        if (!box) return;
+        box.textContent = 'WeAid 화면 초기화 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+        box.style.color = '#fca5a5';
+        console.error('[WeAid boot error]', event.error || event.message);
+      });
+      window.addEventListener('unhandledrejection', function (event) {
+        var box = document.getElementById('weaid-boot-message');
+        if (!box) return;
+        box.textContent = 'WeAid 초기화 중 처리되지 않은 오류가 발생했습니다.';
+        box.style.color = '#fca5a5';
+        console.error('[WeAid boot rejection]', event.reason);
+      });
+    </script>
+    <script>
+      window.addEventListener("vite:preloadError", function (event) {
+        event.preventDefault();
+        var box = document.getElementById("weaid-boot-message");
+        if (box) {
+          box.textContent = "WeAid 최신 화면을 불러오지 못했습니다. 새 버전으로 다시 연결합니다…";
+          box.style.color = "#fbbf24";
+        }
+        setTimeout(function () {
+          window.location.reload();
+        }, 700);
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <script
       defer
