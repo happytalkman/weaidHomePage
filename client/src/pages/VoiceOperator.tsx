@@ -12,6 +12,7 @@ type ActionPlan = {
   parameters?: Record<string, string>;
   requiresApproval?: boolean;
 };
+type TrainingRun = { id: string; asset: string; playbook: string; evidence: string; outcome: string; at: number };
 
 declare global {
   interface Window {
@@ -44,6 +45,8 @@ export default function VoiceOperator() {
   const [jarvisUrl, setJarvisUrl] = useState("확인 중");
   const [inputText, setInputText] = useState("");
   const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
+  const [simulationMode, setSimulationMode] = useState(true);
+  const [trainingRuns, setTrainingRuns] = useState<TrainingRun[]>([]);
   const [lastAction, setLastAction] = useState<ActionPlan | null>(null);
   const [pendingApproval, setPendingApproval] = useState<ActionPlan | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -109,10 +112,22 @@ export default function VoiceOperator() {
   };
 
   const callOpenJarvis = async (userText: string) => {
+    if (simulationMode) {
+      const dbCase = /데이터베이스|DB|connection|연결/iu.test(userText);
+      const assetKey = dbCase ? "LAB-DB-01" : "LAB-WEB-01";
+      const evidence = dbCase ? "가상 Splunk 근거: 10분 동안 DB connection pool 사용률 96%, timeout 18건. 기준 임계치 85%를 초과한 교육 시나리오." : "가상 Splunk 근거: 15분 동안 HTTP 502 5건, nginx 응답 지연 p95 4.2초. 기준 임계치 2초를 넘은 교육 시나리오.";
+      const playbook = dbCase ? "db_connection_diagnostics" : "service_health_check";
+      const action: ActionPlan = { intent: "ANSIBLE_PREVIEW", target: assetKey, playbook, title: `${assetKey} 가상 상태 진단`, parameters: { mode: "check_only", simulation: "true" }, requiresApproval: true };
+      const answer = /자산|목록|inventory/iu.test(userText)
+        ? "[가상 인벤토리] LAB-WEB-01(웹 서버, LAB), LAB-DB-01(데이터베이스, LAB). 모두 훈련용 자산이며 실제 호스트가 아닙니다."
+        : `[고정 교육 시나리오 · 실제 Splunk 조회 및 AI 추론 아님] ${evidence}\n이 근거를 바탕으로 읽기 전용 진단 계획을 제안합니다.\n<WEAID_ACTION>${JSON.stringify(action)}</WEAID_ACTION>`;
+      return answer;
+    }
     const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, content: m.content }));
     const response = await fetch("/api/openjarvis/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({
         messages: [
           { role: "system", content: OPENJARVIS_SYSTEM },
@@ -131,6 +146,14 @@ export default function VoiceOperator() {
 
   const requestApproval = async (action: ActionPlan, sourceText: string) => {
     if (!action.target || !action.playbook) return;
+    if (simulationMode) {
+      const run: TrainingRun = { id: `TRAIN-${Date.now()}`, asset: action.target, playbook: action.playbook, evidence: action.target === "LAB-DB-01" ? "connection pool 96% · timeout 18" : "HTTP 502 5건 · p95 4.2초", outcome: "가상 진단 성공 · 변경 없음", at: Date.now() };
+      setTrainingRuns(prev => [run, ...prev].slice(0, 10));
+      const message = `[훈련 결과 · 시뮬레이션] 승인 요청 ${run.id}를 가상으로 승인하고 ${action.playbook} 읽기 전용 점검을 실행한 것으로 처리했습니다. 결과: ${run.outcome}. 실제 Job/호스트에는 전송하지 않았습니다.`;
+      setMessages(prev => [...prev, { role: "assistant", content: message, createdAt: Date.now() }]);
+      speak(message);
+      return;
+    }
     try {
       const result = await requestJob.mutateAsync({
         title: action.title || sourceText,
@@ -171,6 +194,13 @@ export default function VoiceOperator() {
           const clarification = "대상 서버와 플레이북을 정확히 확인할 수 없습니다. 대상 자산 키와 플레이북을 말씀해 주세요.";
           setMessages(prev => [...prev, { role: "assistant", content: clarification, createdAt: Date.now() }]);
           speak(clarification);
+          return;
+        }
+        if (simulationMode) {
+          const lesson = `[고정 교육 시나리오 · 실행 아님] ${action.playbook}은 ${action.target}에서 nginx 상태만 조회하는 예시 계획입니다. 변경 작업은 포함하지 않습니다. 단계: 가상 대상 확인 → 서비스 상태 확인 예시 → 결과 보고 예시. 실제 Splunk·Ansible에는 연결하지 않았고 AI 모델 추론도 수행하지 않았습니다.`;
+          setMessages(prev => [...prev, { role: "assistant", content: lesson, createdAt: Date.now() }]);
+          setPendingApproval(action);
+          speak(lesson);
           return;
         }
         try {
@@ -306,6 +336,7 @@ export default function VoiceOperator() {
             <div className="flex items-center gap-2"><ShieldCheck className="size-4"/> 실행 차단 기본값</div>
             <div className="mt-1 text-[10px] text-white/35">음성 → 계획 → 정책 → 승인 → 격리 실행기</div>
           </div>
+          <label className="flex items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[.05] px-4 py-3 text-xs text-amber-100"><input type="checkbox" checked={simulationMode} onChange={e=>setSimulationMode(e.target.checked)} /> 고정 응답 교육 시뮬레이션 · AI/Splunk/Ansible 미연결</label>
         </div>
 
         <section className="grid gap-5 lg:grid-cols-[1.35fr_.65fr]">
@@ -403,6 +434,12 @@ export default function VoiceOperator() {
           </div>
         </section>
 
+        <section className="mt-5 rounded-2xl border border-amber-300/15 bg-amber-300/[.025] p-5" aria-label="훈련 이력">
+          <div className="mb-3 flex items-center justify-between"><div className="text-[10px] font-bold tracking-widest text-amber-100">SIMULATION TRAINING RUNS</div><span className="text-[10px] text-white/40">{trainingRuns.length}회 완료</span></div>
+          {!trainingRuns.length && <p className="text-xs text-white/40">음성 또는 텍스트로 서버나 DB 장애를 물어보고 훈련을 시작하세요.</p>}
+          <div className="space-y-2">{trainingRuns.map(run=><article key={run.id} className="grid gap-2 rounded-lg border border-white/[.07] p-3 text-[10px] sm:grid-cols-4"><span className="font-mono text-amber-100">{run.id}</span><span>{run.asset} · {run.playbook}</span><span className="text-white/55">가상 근거: {run.evidence}</span><span className="text-emerald-200">{run.outcome}</span></article>)}</div>
+        </section>
+
         <section className="mt-5 grid gap-3 md:grid-cols-3">
           <div className="rounded-xl border border-blue-300/10 bg-blue-300/[.02] p-4"><div className="text-[9px] font-bold text-blue-200">SEMANTIC</div><div className="mt-2 text-xs text-white/50">“웹 서버”라는 개념과 dependsOn/provides 같은 관계를 해석합니다.</div></div>
           <div className="rounded-xl border border-emerald-300/10 bg-emerald-300/[.02] p-4"><div className="text-[9px] font-bold text-emerald-200">KINETIC</div><div className="mt-2 text-xs text-white/50">실제 inventory asset, 상태, 환경을 연결합니다.</div></div>
@@ -412,3 +449,4 @@ export default function VoiceOperator() {
     </main>
   );
 }
+
