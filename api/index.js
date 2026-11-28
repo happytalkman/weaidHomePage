@@ -14,6 +14,7 @@ var NOT_ADMIN_ERR_MSG = "You do not have required permission (10002)";
 import { eq, desc, asc } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
+import { createPool } from "mysql2/promise";
 
 // drizzle/schema.ts
 import { boolean, index, int, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
@@ -148,6 +149,57 @@ var automationJobEvents = mysqlTable("automation_job_events", {
   detail: text("detail"),
   createdAt: timestamp("createdAt").defaultNow().notNull()
 }, (table) => [index("automation_job_events_job_created_idx").on(table.jobId, table.createdAt)]);
+var automationMetrics = mysqlTable("automation_metrics", {
+  id: int("id").autoincrement().primaryKey(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "cascade" }),
+  metricName: varchar("metricName", { length: 120 }).notNull(),
+  metricValue: varchar("metricValue", { length: 64 }).notNull(),
+  unit: varchar("unit", { length: 32 }),
+  source: varchar("source", { length: 80 }).notNull(),
+  observedAt: timestamp("observedAt").defaultNow().notNull()
+}, (table) => [
+  index("automation_metrics_asset_time_idx").on(table.assetKey, table.observedAt),
+  index("automation_metrics_name_time_idx").on(table.metricName, table.observedAt)
+]);
+var automationLogs = mysqlTable("automation_logs", {
+  id: int("id").autoincrement().primaryKey(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "cascade" }),
+  level: mysqlEnum("level", ["DEBUG", "INFO", "WARN", "ERROR", "FATAL"]).notNull(),
+  message: text("message").notNull(),
+  source: varchar("source", { length: 80 }).notNull(),
+  correlationId: varchar("correlationId", { length: 128 }),
+  observedAt: timestamp("observedAt").defaultNow().notNull()
+}, (table) => [
+  index("automation_logs_asset_time_idx").on(table.assetKey, table.observedAt),
+  index("automation_logs_level_time_idx").on(table.level, table.observedAt)
+]);
+var automationAlerts = mysqlTable("automation_alerts", {
+  id: int("id").autoincrement().primaryKey(),
+  alertKey: varchar("alertKey", { length: 120 }).notNull().unique(),
+  assetKey: varchar("assetKey", { length: 80 }).notNull().references(() => automationAssets.assetKey, { onDelete: "cascade" }),
+  severity: mysqlEnum("severity", ["INFO", "WARN", "CRITICAL"]).notNull(),
+  ruleName: varchar("ruleName", { length: 160 }).notNull(),
+  status: mysqlEnum("status", ["OPEN", "ACKNOWLEDGED", "RESOLVED"]).default("OPEN").notNull(),
+  message: text("message").notNull(),
+  observedAt: timestamp("observedAt").defaultNow().notNull(),
+  resolvedAt: timestamp("resolvedAt")
+}, (table) => [
+  index("automation_alerts_asset_status_idx").on(table.assetKey, table.status, table.observedAt),
+  index("automation_alerts_severity_idx").on(table.severity, table.observedAt)
+]);
+var automationIncidents = mysqlTable("automation_incidents", {
+  id: int("id").autoincrement().primaryKey(),
+  incidentKey: varchar("incidentKey", { length: 120 }).notNull().unique(),
+  title: varchar("title", { length: 200 }).notNull(),
+  severity: mysqlEnum("severity", ["INFO", "WARN", "CRITICAL"]).notNull(),
+  status: mysqlEnum("status", ["OPEN", "ACKNOWLEDGED", "RESOLVED"]).default("OPEN").notNull(),
+  rootCause: text("rootCause"),
+  alertIds: text("alertIds").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull()
+}, (table) => [
+  index("automation_incidents_status_time_idx").on(table.status, table.updatedAt)
+]);
 
 // server/_core/env.ts
 var ENV = {
@@ -163,13 +215,36 @@ var ENV = {
 
 // server/db.ts
 var _db = null;
+var _pool = null;
 async function getDb() {
-  if (!_db && process.env.DATABASE_URL) {
+  if (!_db) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      const host = process.env.TIDB_HOST;
+      const user = process.env.TIDB_USER;
+      const password = process.env.TIDB_PASSWORD;
+      const database = process.env.TIDB_APP_DATABASE || process.env.TIDB_DATABASE;
+      const port = Number(process.env.TIDB_PORT || 4e3);
+      if (host && user && password && database) {
+        _pool = createPool({
+          host,
+          port,
+          user,
+          password,
+          database,
+          ssl: { rejectUnauthorized: true },
+          waitForConnections: true,
+          connectionLimit: 2,
+          connectTimeout: 1e4
+        });
+        _db = drizzle(_pool);
+      } else if (process.env.DATABASE_URL) {
+        _pool = createPool(process.env.DATABASE_URL);
+        _db = drizzle(_pool);
+      }
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
+      _pool = null;
     }
   }
   return _db;
@@ -470,6 +545,62 @@ async function decideAutomationJob(input) {
     });
     return { jobId: input.jobId, status: nextState };
   });
+}
+async function ingestAutomationMetrics(rows) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  if (!rows.length) return { inserted: 0 };
+  await db.insert(automationMetrics).values(rows.slice(0, 500));
+  return { inserted: Math.min(rows.length, 500) };
+}
+async function ingestAutomationLogs(rows) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  if (!rows.length) return { inserted: 0 };
+  await db.insert(automationLogs).values(rows.slice(0, 500));
+  return { inserted: Math.min(rows.length, 500) };
+}
+async function listAutomationMetrics(assetKey, metricName) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationMetrics).orderBy(desc(automationMetrics.observedAt)).limit(500);
+  return rows.filter((r) => (!assetKey || r.assetKey === assetKey) && (!metricName || r.metricName === metricName));
+}
+async function listAutomationLogs(assetKey, level) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationLogs).orderBy(desc(automationLogs.observedAt)).limit(500);
+  return rows.filter((r) => (!assetKey || r.assetKey === assetKey) && (!level || r.level === level));
+}
+async function listAutomationAlerts(status) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationAlerts).orderBy(desc(automationAlerts.observedAt)).limit(500);
+  return rows.filter((r) => !status || r.status === status);
+}
+async function listAutomationIncidents(status) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const rows = await db.select().from(automationIncidents).orderBy(desc(automationIncidents.updatedAt)).limit(200);
+  return rows.filter((r) => !status || r.status === status);
+}
+async function createAutomationAlert(input) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const asset = await db.select({ assetKey: automationAssets.assetKey }).from(automationAssets).where(eq(automationAssets.assetKey, input.assetKey)).limit(1);
+  if (!asset.length) throw new Error(`ASSET_NOT_FOUND:${input.assetKey}`);
+  const existing = await db.select().from(automationAlerts).where(eq(automationAlerts.alertKey, input.alertKey)).limit(1);
+  if (existing.length) return { id: existing[0].id, deduplicated: true };
+  const result = await db.insert(automationAlerts).values(input);
+  return { id: Number(result[0]?.insertId), deduplicated: false };
+}
+async function createAutomationIncident(input) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const existing = await db.select().from(automationIncidents).where(eq(automationIncidents.incidentKey, input.incidentKey)).limit(1);
+  if (existing.length) return { id: existing[0].id, deduplicated: true };
+  const result = await db.insert(automationIncidents).values(input);
+  return { id: Number(result[0]?.insertId), deduplicated: false };
 }
 async function resolveOntologyQuestion(question, requesterId, isAdmin) {
   const normalize = (value) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}._:/-]+/gu, " ").trim();
@@ -1237,6 +1368,16 @@ var appRouter = router({
           throw new TRPCError3({ code: "SERVICE_UNAVAILABLE", message: "Policy evaluation unavailable. Configure DATABASE_URL and apply migrations." });
         }
       })
+    }),
+    observability: router({
+      metrics: protectedProcedure.input(z2.object({ assetKey: z2.string().optional(), metricName: z2.string().optional() })).query(async ({ input }) => listAutomationMetrics(input.assetKey, input.metricName)),
+      logs: protectedProcedure.input(z2.object({ assetKey: z2.string().optional(), level: z2.enum(["DEBUG", "INFO", "WARN", "ERROR", "FATAL"]).optional() })).query(async ({ input }) => listAutomationLogs(input.assetKey, input.level)),
+      alerts: protectedProcedure.input(z2.object({ status: z2.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED"]).optional() })).query(async ({ input }) => listAutomationAlerts(input.status)),
+      incidents: protectedProcedure.input(z2.object({ status: z2.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED"]).optional() })).query(async ({ input }) => listAutomationIncidents(input.status)),
+      ingestMetrics: adminProcedure.input(z2.object({ rows: z2.array(z2.object({ assetKey: z2.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), metricName: z2.string().trim().min(1).max(120), metricValue: z2.string().trim().max(64), unit: z2.string().max(32).optional(), source: z2.string().trim().min(1).max(80), observedAt: z2.coerce.date().optional() })).max(500) })).mutation(async ({ input }) => ingestAutomationMetrics(input.rows)),
+      ingestLogs: adminProcedure.input(z2.object({ rows: z2.array(z2.object({ assetKey: z2.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), level: z2.enum(["DEBUG", "INFO", "WARN", "ERROR", "FATAL"]), message: z2.string().min(1).max(1e4), source: z2.string().trim().min(1).max(80), correlationId: z2.string().max(128).optional(), observedAt: z2.coerce.date().optional() })).max(500) })).mutation(async ({ input }) => ingestAutomationLogs(input.rows)),
+      createAlert: adminProcedure.input(z2.object({ alertKey: z2.string().trim().min(1).max(120), assetKey: z2.string().trim().regex(/^[A-Z0-9][A-Z0-9._-]{1,79}$/), severity: z2.enum(["INFO", "WARN", "CRITICAL"]), ruleName: z2.string().trim().min(1).max(160), status: z2.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED"]).default("OPEN"), message: z2.string().min(1).max(1e4), observedAt: z2.coerce.date().optional() })).mutation(async ({ input }) => createAutomationAlert(input)),
+      createIncident: adminProcedure.input(z2.object({ incidentKey: z2.string().trim().min(1).max(120), title: z2.string().trim().min(1).max(200), severity: z2.enum(["INFO", "WARN", "CRITICAL"]), status: z2.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED"]).default("OPEN"), rootCause: z2.string().max(1e4).optional(), alertIds: z2.array(z2.number()).max(100) })).mutation(async ({ input }) => createAutomationIncident({ ...input, alertIds: JSON.stringify(input.alertIds) }))
     }),
     // Read-only operational summary. Missing DB/provider data is reported as unavailable;
     // no synthetic servers, jobs, success rates, or alerts are returned.
