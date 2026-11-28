@@ -1,5 +1,6 @@
 // server/vercelApi.ts
 import "dotenv/config";
+import { createHmac as createHmac2, timingSafeEqual } from "node:crypto";
 import express from "express";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 
@@ -1679,6 +1680,27 @@ var app = express();
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 registerOAuthRoutes(app);
+app.post("/api/runner/v1/jobs", (req, res) => {
+  const secret = process.env.ANSIBLE_RUNNER_SHARED_SECRET;
+  const body = JSON.stringify(req.body ?? {});
+  const supplied = String(req.header("x-weaid-signature") || "");
+  if (!secret || !supplied) return res.status(503).json({ error: "SANDBOX_RUNNER_NOT_CONFIGURED" });
+  const expected = createHmac2("sha256", secret).update(body).digest("hex");
+  const valid = supplied.length === expected.length && timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
+  if (!valid) return res.status(401).json({ error: "INVALID_RUNNER_SIGNATURE" });
+  const jobId = String(req.body?.jobId || "");
+  const assetKey = String(req.body?.assetKey || "");
+  if (!jobId || !assetKey.startsWith("LAB-SANDBOX-")) {
+    return res.status(403).json({ error: "SANDBOX_TARGET_REQUIRED" });
+  }
+  return res.status(202).json({
+    accepted: true,
+    mode: "sandbox",
+    jobId: `sandbox-${jobId}`,
+    execution: "not_started",
+    reason: "LAB sandbox runner never executes Ansible or shell commands"
+  });
+});
 app.get("/api/openjarvis/health", async (_req, res) => {
   const baseUrl = (process.env.OPENJARVIS_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
   try {
@@ -1743,3 +1765,4 @@ var vercelApi_default = app;
 export {
   vercelApi_default as default
 };
+
