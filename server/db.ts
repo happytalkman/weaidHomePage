@@ -20,7 +20,7 @@ export async function getDb() {
       const host = process.env.TIDB_HOST;
       const user = process.env.TIDB_USER;
       const password = process.env.TIDB_PASSWORD;
-      const database = process.env.TIDB_DATABASE;
+      const database = process.env.TIDB_APP_DATABASE || process.env.TIDB_DATABASE;
       const port = Number(process.env.TIDB_PORT || 4000);
 
       if (host && user && password && database) {
