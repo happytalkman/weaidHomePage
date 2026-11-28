@@ -79,7 +79,12 @@ export default function VoiceOperator() {
 
   const speak = async (text: string) => {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    if (!simulationMode && speechHealth.textToSpeech) {
+    if (!simulationMode) {
+      if (health !== "online" || !speechHealth.textToSpeech) {
+        setError("고품질 음성 출력을 위해 OpenJarvis와 신경망 TTS 백엔드 연결이 필요합니다. 연결 전에는 텍스트로 응답합니다.");
+        setState("IDLE");
+        return;
+      }
       try {
         const response = await fetch("/api/openjarvis/speech/synthesize", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -95,7 +100,9 @@ export default function VoiceOperator() {
         await audio.play();
         return;
       } catch (error) {
-        setError(error instanceof Error ? `${error.message} 시스템 음성으로 계속합니다.` : "OpenJarvis TTS 연결 실패. 시스템 음성으로 계속합니다.");
+        setError(error instanceof Error ? error.message : "OpenJarvis TTS 연결에 실패했습니다.");
+        setState("IDLE");
+        return;
       }
     }
     if (!("speechSynthesis" in window)) { setState("IDLE"); return; }
