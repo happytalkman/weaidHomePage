@@ -26,9 +26,14 @@ OpenJarvis의 POST /v1/chat/completions를 WeAid의 /api/openjarvis/chat bridge�
 
 ## 음성 UX
 
-VOICE OPERATOR 페이지에서 한국어 음성 대화를 시작할 수 있습니다. 상태는 IDLE → LISTENING → THINKING → SPEAKING → LISTENING입니다.
+VOICE OPERATOR에는 두 모드가 있습니다.
 
-1차 구현은 브라우저 Web Speech Recognition + SpeechSynthesis입니다. 이후 faster-whisper / Kokoro 기반 로컬 STT/TTS로 교체할 수 있습니다.
+- 교육 시뮬레이션: 고정된 가상 Splunk 근거로 흐름을 학습합니다. 이 모드는 AI 추론을 하지 않는다고 화면에 표시합니다.
+- OpenJarvis: MediaRecorder로 한국어 음성을 녹음하고 `/v1/speech/transcribe`로 전송합니다. 대화는 `/v1/chat/completions`, 응답 음성은 `/v1/speech/synthesize`를 사용합니다. 신경망 STT/TTS 백엔드는 OpenJarvis 서버에서 구성합니다.
+
+WeAid의 서버 환경변수 `OPENJARVIS_URL`은 Vercel에서 도달 가능한 HTTPS 주소여야 합니다. 선택적 `OPENJARVIS_API_KEY`는 OpenJarvis 서버의 인증 키입니다. OpenJarvis 설정의 `[speech]`에서 STT backend와 TTS backend를 활성화해야 하며, TTS health 응답이 unavailable이면 브라우저 시스템 음성으로 대체됩니다. 서비스 상태는 페이지에서 별도로 확인할 수 있습니다.
+
+모바일 Safari와 카카오톡 내장 브라우저는 `getUserMedia`/`MediaRecorder`를 사용하므로 사이트 마이크 권한이 필요합니다. OpenJarvis 모드의 음성 파일은 WeAid 서버를 거쳐 OpenJarvis에 전송되며, 모드가 꺼진 교육 시뮬레이션은 브라우저 음성 인식/출력을 사용합니다. 텍스트 입력은 항상 사용할 수 있습니다.
 
 ## Ansible Action Contract
 
@@ -43,3 +48,4 @@ WeAid는 이를 Inventory → Ontology → Policy → Dry Run → Approval 계�
 음성 명령만으로 shell/Ansible 실행을 허용하지 않습니다. 임의 shell command, filesystem playbook path, raw inventory host, secrets, 음성 → subprocess 직접 실행을 금지합니다.
 
 실제 실행을 연결할 때도 Policy → Approval → Isolated Executor → Secrets Manager → Audit → Rollback 순서를 유지합니다.
+
