@@ -22,7 +22,7 @@ export default async function handler(req: any, res: any) {
   const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
   if (!messages.length) return res.status(400).json({ error: "messages is required" });
   const ctx = await createContext({ req, res } as any);
-  if (!ctx.user) return res.status(401).json({ error: "Authentication required for WeAid tools." });
+  const availableTools = ctx.user ? tools : [];
 
   const callUpstream = async (body: any) => {
     if (!base()) throw new Error("OPENJARVIS_URL is not configured");
@@ -42,7 +42,7 @@ export default async function handler(req: any, res: any) {
   try {
     let workingMessages = messages;
     const model = req.body?.model || process.env.OPENJARVIS_MODEL || "auto";
-    let result = await callUpstream({ model, messages: workingMessages, temperature: 0.2, max_tokens: 1200, stream: false, tools });
+    let result = await callUpstream({ model, messages: workingMessages, temperature: 0.2, max_tokens: 1200, stream: false, tools: availableTools });
     for (let turn = 0; turn < 4; turn++) {
       const calls = result?.choices?.[0]?.message?.tool_calls;
       if (!Array.isArray(calls) || !calls.length) break;
@@ -51,11 +51,11 @@ export default async function handler(req: any, res: any) {
         let toolResult: unknown;
         try {
           const args = JSON.parse(call.function?.arguments || "{}");
-          if (call.function?.name === "weaid_query_ontology") toolResult = await resolveOntologyQuestion(String(args.question || ""), ctx.user.id, ctx.user.role === "admin");
+          if (call.function?.name === "weaid_query_ontology") toolResult = await resolveOntologyQuestion(String(args.question || ""), ctx.user?.id ?? 0, ctx.user?.role === "admin");
           else if (call.function?.name === "weaid_list_assets") toolResult = await listAutomationAssets();
           else if (call.function?.name === "weaid_check_policy") toolResult = await evaluateAutomationPolicy(String(args.assetKey || ""), String(args.playbookId || ""));
           else if (call.function?.name === "weaid_get_dependencies") {
-            const context = await resolveOntologyQuestion(`자산 ${String(args.assetKey || "")}의 의존 관계와 연결 관계`, ctx.user.id, ctx.user.role === "admin");
+            const context = await resolveOntologyQuestion(`자산 ${String(args.assetKey || "")}의 의존 관계와 연결 관계`, ctx.user?.id ?? 0, ctx.user?.role === "admin");
             toolResult = { matchedAssets: context.selectedAssets ?? [], matchedConcepts: context.selectedConcepts ?? [], triples: context.triples };
           } else if (call.function?.name === "weaid_get_metrics") toolResult = await listAutomationMetrics(args.assetKey ? String(args.assetKey) : undefined, args.metricName ? String(args.metricName) : undefined);
           else if (call.function?.name === "weaid_search_logs") toolResult = await listAutomationLogs(args.assetKey ? String(args.assetKey) : undefined, args.level ? String(args.level) as any : undefined);
@@ -74,7 +74,7 @@ export default async function handler(req: any, res: any) {
               const metrics = await listAutomationMetrics(args.assetKey ? String(args.assetKey) : undefined);
               const logs = await listAutomationLogs(args.assetKey ? String(args.assetKey) : undefined);
               const assetKey = String(args.assetKey || relatedAlerts[0]?.assetKey || "");
-              const ontology = assetKey ? await resolveOntologyQuestion(`자산 ${assetKey}의 의존 관계와 연결 관계`, ctx.user.id, ctx.user.role === "admin") : null;
+              const ontology = assetKey ? await resolveOntologyQuestion(`자산 ${assetKey}의 의존 관계와 연결 관계`, ctx.user?.id ?? 0, ctx.user?.role === "admin") : null;
               const policy = assetKey && args.playbookId ? await evaluateAutomationPolicy(assetKey, String(args.playbookId)) : null;
               const evidence = [
                 incident.rootCause ? { type: "incident_root_cause", value: incident.rootCause } : null,
@@ -114,10 +114,11 @@ export default async function handler(req: any, res: any) {
         }
         workingMessages = [...workingMessages, { role: "tool", tool_call_id: call.id, name: call.function?.name, content: JSON.stringify(toolResult) }];
       }
-      result = await callUpstream({ model, messages: workingMessages, temperature: 0.2, max_tokens: 1200, stream: false, tools });
+      result = await callUpstream({ model, messages: workingMessages, temperature: 0.2, max_tokens: 1200, stream: false, tools: availableTools });
     }
     return res.status(200).json(result);
   } catch (error) {
     return res.status(502).json({ error: "OpenJarvis upstream unavailable", detail: error instanceof Error ? error.message : "unknown error" });
   }
 }
+
