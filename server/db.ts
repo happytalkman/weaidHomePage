@@ -1,19 +1,49 @@
 import { eq, desc, asc } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
+import { createPool } from "mysql2/promise";
 import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks, automationMetrics, automationLogs, automationAlerts, automationIncidents, InsertAutomationMetric, InsertAutomationLog, InsertAutomationAlert, InsertAutomationIncident } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
-let _db: ReturnType<typeof drizzle> | null = null;
+// mysql2's pool type differs slightly between the direct and promise drivers;
+// Drizzle accepts both, so keep the lazy handle intentionally broad here.
+let _db: any = null;
+let _pool: ReturnType<typeof createPool> | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
-  if (!_db && process.env.DATABASE_URL) {
+  if (!_db) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      // TiDB's Vercel integration exposes discrete connection variables. Use
+      // them explicitly so mysql2 receives TLS as an object instead of trying
+      // to interpret Postgres-style URL options.
+      const host = process.env.TIDB_HOST;
+      const user = process.env.TIDB_USER;
+      const password = process.env.TIDB_PASSWORD;
+      const database = process.env.TIDB_DATABASE;
+      const port = Number(process.env.TIDB_PORT || 4000);
+
+      if (host && user && password && database) {
+        _pool = createPool({
+          host,
+          port,
+          user,
+          password,
+          database,
+          ssl: { rejectUnauthorized: true },
+          waitForConnections: true,
+          connectionLimit: 2,
+          connectTimeout: 10_000,
+        });
+        _db = drizzle(_pool);
+      } else if (process.env.DATABASE_URL) {
+        _pool = createPool(process.env.DATABASE_URL);
+        _db = drizzle(_pool);
+      }
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
+      _pool = null;
     }
   }
   return _db;
