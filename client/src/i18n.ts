@@ -17,6 +17,8 @@ registerTranslations({
   "nav.casestudy": { ko: "사례 연구", en: "Case Study", id: "Studi Kasus" },
   "nav.platform": { ko: "플랫폼", en: "Platform", id: "Platform" },
   "nav.education": { ko: "교육", en: "Education", id: "Pendidikan" },
+  "nav.automation": { ko: "IT 자동화", en: "Automation", id: "Otomasi" },
+  "nav.voiceOperator": { ko: "음성 운영", en: "Voice Ops", id: "Operasi Suara" },
 
   /* ─── Hero Section ─── */
   "hero.badge": { ko: "Ontology-Powered Home AI", en: "Ontology-Powered Home AI", id: "Home AI Berbasis Ontologi" },
