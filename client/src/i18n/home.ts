@@ -13,6 +13,8 @@ registerTranslations({
   "nav.casestudy": { ko: "구축사례", en: "Case Study", id: "Studi Kasus" },
   "nav.platform": { ko: "플랫폼 소개", en: "Platform", id: "Platform" },
   "nav.education": { ko: "교육과정 소개", en: "Education", id: "Pendidikan" },
+  "nav.automation": { ko: "IT 자동화", en: "Automation", id: "Otomasi" },
+  "nav.voiceOperator": { ko: "음성 운영", en: "Voice Ops", id: "Operasi Suara" },
 
   /* ─── Hero Section ─── */
   "hero.badge": { ko: "WeBigAi Ontology × Home AI Hub", en: "WeBigAi Ontology × Home AI Hub", id: "WeBigAi Ontology × Home AI Hub" },

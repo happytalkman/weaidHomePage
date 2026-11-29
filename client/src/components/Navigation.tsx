@@ -82,12 +82,12 @@ export default function Navigation() {
           </button>
 
           {/* Desktop Nav */}
-          <div className="hidden lg:flex items-center gap-1">
+          <div className="hidden xl:flex items-center gap-0.5">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 onClick={() => scrollTo(item.id)}
-                className={`px-3 py-1.5 text-sm rounded-full transition-all duration-300 ${
+                className={`whitespace-nowrap px-2.5 py-1.5 text-sm rounded-full transition-all duration-300 ${
                   activeSection === item.id
                     ? "bg-[oklch(0.78_0.17_75/0.15)] text-[oklch(0.78_0.17_75)]"
                     : "text-[oklch(0.65_0.01_260)] hover:text-[oklch(0.85_0.005_80)]"
@@ -96,17 +96,23 @@ export default function Navigation() {
                 {t(item.key)}
               </button>
             ))}
-            <Link href="/platform" className="ml-3 px-4 py-1.5 text-sm rounded-full transition-all bg-[oklch(0.78_0.17_75/0.12)] text-[oklch(0.78_0.17_75)] hover:bg-[oklch(0.78_0.17_75/0.2)]" style={{ fontFamily: "Sora" }}>
+            <Link href="/platform" className="ml-3 whitespace-nowrap px-3 py-1.5 text-sm rounded-full transition-all bg-[oklch(0.78_0.17_75/0.12)] text-[oklch(0.78_0.17_75)] hover:bg-[oklch(0.78_0.17_75/0.2)]" style={{ fontFamily: "Sora" }}>
               {t("nav.platform")}
             </Link>
-            <Link href="/education" className="px-4 py-1.5 text-sm rounded-full transition-all bg-[oklch(0.75_0.15_210/0.12)] text-[oklch(0.75_0.15_210)] hover:bg-[oklch(0.75_0.15_210/0.2)]" style={{ fontFamily: "Sora" }}>
+            <Link href="/education" className="whitespace-nowrap px-3 py-1.5 text-sm rounded-full transition-all bg-[oklch(0.75_0.15_210/0.12)] text-[oklch(0.75_0.15_210)] hover:bg-[oklch(0.75_0.15_210/0.2)]" style={{ fontFamily: "Sora" }}>
               {t("nav.education")}
+            </Link>
+            <Link href="/automation" className="whitespace-nowrap px-3 py-1.5 text-sm rounded-full transition-all bg-[oklch(0.75_0.17_155/0.12)] text-[oklch(0.8_0.17_155)] hover:bg-[oklch(0.75_0.17_155/0.2)]" style={{ fontFamily: "Sora" }}>
+              {t("nav.automation")}
+            </Link>
+            <Link href="/voice-operator" className="whitespace-nowrap px-3 py-1.5 text-sm rounded-full transition-all bg-[oklch(0.7_0.17_25/0.12)] text-[oklch(0.78_0.15_25)] hover:bg-[oklch(0.7_0.17_25/0.2)]" style={{ fontFamily: "Sora" }}>
+              {t("nav.voiceOperator")}
             </Link>
             <LanguageSwitcher className="ml-2" />
           </div>
 
           {/* Mobile hamburger */}
-          <div className="lg:hidden flex items-center gap-2">
+          <div className="xl:hidden flex items-center gap-2">
             <LanguageSwitcher />
             <button
               className="p-2 text-[oklch(0.85_0.005_80)] relative z-[60]"
@@ -128,14 +134,14 @@ export default function Navigation() {
       {/* Mobile slide-in drawer overlay */}
       {isMobileOpen && (
         <div
-          className="fixed inset-0 z-[55] bg-black/50 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-[55] bg-black/50 backdrop-blur-sm xl:hidden"
           onClick={() => setIsMobileOpen(false)}
         />
       )}
 
       {/* Mobile slide-in drawer */}
       <div
-        className={`fixed top-0 right-0 z-[56] h-full w-72 lg:hidden transition-transform duration-300 ease-out ${
+        className={`fixed top-0 right-0 z-[56] h-full w-72 xl:hidden transition-transform duration-300 ease-out ${
           isMobileOpen ? "translate-x-0" : "translate-x-full"
         }`}
         style={{
@@ -184,6 +190,22 @@ export default function Navigation() {
               className="flex items-center justify-between w-full px-3 py-2.5 rounded-lg text-sm text-[oklch(0.75_0.15_210)] hover:bg-[oklch(0.75_0.15_210/0.08)] transition-all"
             >
               {t("nav.education")}
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 3l4 4-4 4" /></svg>
+            </Link>
+            <Link
+              href="/automation"
+              onClick={() => setIsMobileOpen(false)}
+              className="flex items-center justify-between w-full px-3 py-2.5 rounded-lg text-sm text-[oklch(0.8_0.17_155)] hover:bg-[oklch(0.8_0.17_155/0.08)] transition-all"
+            >
+              {t("nav.automation")}
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 3l4 4-4 4" /></svg>
+            </Link>
+            <Link
+              href="/voice-operator"
+              onClick={() => setIsMobileOpen(false)}
+              className="flex items-center justify-between w-full px-3 py-2.5 rounded-lg text-sm text-[oklch(0.78_0.15_25)] hover:bg-[oklch(0.78_0.15_25/0.08)] transition-all"
+            >
+              {t("nav.voiceOperator")}
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 3l4 4-4 4" /></svg>
             </Link>
           </div>
