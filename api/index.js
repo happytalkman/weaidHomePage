@@ -1221,7 +1221,7 @@ async function dispatchApprovedJob(jobId, actorId) {
     return { configured: false, dispatched: false, reason: "RUNNER_NOT_CONFIGURED" };
   }
   const detail = await getAutomationJobDetail(jobId);
-  const job = detail.job;
+  const job = detail?.job;
   if (!job) throw new Error("JOB_NOT_FOUND");
   if (job.status !== "APPROVED") throw new Error("JOB_NOT_APPROVED");
   if (job.policyDecision !== "ALLOW") throw new Error("POLICY_DENIED");
@@ -1812,4 +1812,3 @@ var vercelApi_default = app;
 export {
   vercelApi_default as default
 };
-

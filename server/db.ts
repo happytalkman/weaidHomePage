@@ -1,13 +1,11 @@
 import { eq, desc, asc } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
-import { drizzle } from "drizzle-orm/mysql2";
+import { drizzle, type MySql2Database } from "drizzle-orm/mysql2";
 import { createPool } from "mysql2/promise";
-import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks, automationMetrics, automationLogs, automationAlerts, automationIncidents, InsertAutomationMetric, InsertAutomationLog, InsertAutomationAlert, InsertAutomationIncident } from "../drizzle/schema";
+import { InsertUser, users, enrollments, InsertEnrollment, Enrollment, automationAssets, InsertAutomationAsset, ontologyConcepts, InsertOntologyConcept, ontologyRelations, InsertOntologyRelation, automationPolicies, InsertAutomationPolicy, automationJobs, automationJobApprovals, automationJobEvents, automationAssetConceptLinks, automationMetrics, automationLogs, automationAlerts, automationIncidents, InsertAutomationMetric, InsertAutomationLog, InsertAutomationAlert, AutomationAlert, InsertAutomationIncident } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
-// mysql2's pool type differs slightly between the direct and promise drivers;
-// Drizzle accepts both, so keep the lazy handle intentionally broad here.
-let _db: any = null;
+let _db: MySql2Database | null = null;
 let _pool: ReturnType<typeof createPool> | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
