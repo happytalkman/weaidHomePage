@@ -1,4 +1,4 @@
-import { Component, lazy, ReactNode, Suspense } from "react";
+import { Component, lazy, ReactNode, Suspense, useLayoutEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from "@shared/const";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -96,17 +96,30 @@ function BootShell() {
   );
 }
 
+// Keep the static HTML fallback for catastrophic JS-load failures, then hand
+// off to React only after its first successful commit (including Suspense or
+// the error boundary). A layout effect removes the duplicate screen before paint.
+function BootFallbackHandoff() {
+  useLayoutEffect(() => {
+    document.getElementById("weaid-boot-fallback")?.remove();
+  }, []);
+  return null;
+}
+
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("WeAid root element is missing");
 
 createRoot(rootElement).render(
-  <BootstrapErrorBoundary>
-    <trpc.Provider client={trpcClient} queryClient={queryClient}>
-      <QueryClientProvider client={queryClient}>
-        <Suspense fallback={<BootShell />}>
-          <App />
-        </Suspense>
-      </QueryClientProvider>
-    </trpc.Provider>
-  </BootstrapErrorBoundary>
+  <>
+    <BootstrapErrorBoundary>
+      <trpc.Provider client={trpcClient} queryClient={queryClient}>
+        <QueryClientProvider client={queryClient}>
+          <Suspense fallback={<BootShell />}>
+            <App />
+          </Suspense>
+        </QueryClientProvider>
+      </trpc.Provider>
+    </BootstrapErrorBoundary>
+    <BootFallbackHandoff />
+  </>
 );
